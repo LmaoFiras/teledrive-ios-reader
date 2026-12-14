@@ -31,9 +31,10 @@ function asNumber(value: {toJSNumber?: () => number} | number | undefined): numb
   if (typeof value === "number") return value;
   return value?.toJSNumber?.() ?? 0;
 }
-function isDocumentMessage(message: Api.TypeMessage): message is Api.Message {
-  return message instanceof Api.Message && message.media instanceof Api.MessageMediaDocument &&
-    message.media.document instanceof Api.Document;
+function getDocument(message: Api.Message): Api.Document | undefined {
+  const media = message.media;
+  return media instanceof Api.MessageMediaDocument && media.document instanceof Api.Document
+    ? media.document : undefined;
 }
 function filename(document: Api.Document): string {
   const attribute = document.attributes.find(a => a instanceof Api.DocumentAttributeFilename);
@@ -46,6 +47,7 @@ export async function scanTeleDriveArchive(client: TelegramClient, passphrase: s
   for (const dialog of dialogs) {
     if (dialog.title !== "TeleDrive" || !(dialog.entity instanceof Api.Channel)) continue;
     const channel = dialog.entity;
+    if (!channel.accessHash) continue;
     const activeNames = channel.usernames?.filter(u => u.active) ?? [];
     if (!channel.broadcast || !channel.creator || channel.username || activeNames.length) continue;
     try {
@@ -63,7 +65,7 @@ export async function scanTeleDriveArchive(client: TelegramClient, passphrase: s
   if (!storageChannel) throw new Error("No private TeleDrive channel matching the official storage marker was found. Nothing was changed.");
 
   const history = await client.getMessages(storageChannel, { limit: 10_000 });
-  const messages = Array.from(history).filter(isDocumentMessage);
+  const messages = Array.from(history).filter((m): m is Api.Message => m instanceof Api.Message && getDocument(m) !== undefined);
   const backupMessage = messages.find(m => m.message.includes("#teledrive-keybackup"));
   if (!backupMessage) throw new Error("The TeleDrive key-backup message was not found in the verified channel.");
   const backupBytes = await client.downloadMedia(backupMessage);
@@ -75,7 +77,8 @@ export async function scanTeleDriveArchive(client: TelegramClient, passphrase: s
   const grouped = new Map<string, Group>();
   for (const message of messages) {
     if (message.id === backupMessage.id) continue;
-    const document = message.media.document;
+    const document = getDocument(message);
+    if (!document) continue;
     let manifest: Manifest;
     try {
       manifest = await decodeManifest(message.message, sharedKey, ownDriveKey);
