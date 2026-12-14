@@ -13,7 +13,7 @@ public enum TeleDriveCrypto {
     private static let streamHeaderSize = 13
     private static let finalFlag: UInt32 = 0x8000_0000
 
-    public struct BackupInfo: Equatable {
+    public struct BackupInfo: Equatable, Sendable {
         public let hint: String?
         public let isOwnDriveKey: Bool
     }
