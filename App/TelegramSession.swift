@@ -219,6 +219,9 @@ final class TelegramSession {
         let restored = try await Task.detached(priority: .userInitiated) {
             try TeleDriveCrypto.decodeKeyBackup(backupData, passphrase: passphrase)
         }.value
+        guard restored.key.count == 32 else {
+            throw readerError("The recovered TeleDrive key has an unexpected length.")
+        }
         let ownDriveKey = restored.info.isOwnDriveKey ? restored.key : nil
         let sharedKey = restored.info.isOwnDriveKey ? nil : restored.key
 
