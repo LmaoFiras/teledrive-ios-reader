@@ -70,7 +70,7 @@ final class TelegramSession {
                     databaseEncryptionKey: try ReaderKeychain.tdlibDatabaseKey(),
                     deviceModel: "iPhone",
                     filesDirectory: files.path,
-                    systemLanguageCode: Locale.current.identifier,
+                    systemLanguageCode: Locale.current.language.languageCode?.identifier ?? "en",
                     systemVersion: ProcessInfo.processInfo.operatingSystemVersionString,
                     useChatInfoDatabase: true,
                     useFileDatabase: true,
