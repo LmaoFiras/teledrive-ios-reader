@@ -82,6 +82,25 @@ final class TeleDriveCryptoTests: XCTestCase {
         ))
     }
 
+
+    func testDecodesTeleDriveV2KeyBackupFixture() throws {
+        let encoded = "VERLQgIBAAAnEBAREhMUFRYXGBkaGxwdHh8AB2ZpeHR1cmUgISIjJCUmJygpKismmsclT0FxHO4XHrzq8s5IaDbZ5VFhVaZn6gX8nFdro1SuxII0N9nh+aXQvVODlFQ="
+        let blob = try XCTUnwrap(Data(base64Encoded: encoded))
+        let restored = try TeleDriveCrypto.decodeKeyBackup(
+            blob,
+            passphrase: "correct horse battery staple"
+        )
+        XCTAssertEqual(restored.key, Data((0..<32).map(UInt8.init)))
+        XCTAssertEqual(restored.info.hint, "fixture")
+        XCTAssertTrue(restored.info.isOwnDriveKey)
+    }
+
+    func testRejectsWrongKeyBackupPassphrase() throws {
+        let encoded = "VERLQgIBAAAnEBAREhMUFRYXGBkaGxwdHh8AB2ZpeHR1cmUgISIjJCUmJygpKismmsclT0FxHO4XHrzq8s5IaDbZ5VFhVaZn6gX8nFdro1SuxII0N9nh+aXQvVODlFQ="
+        let blob = try XCTUnwrap(Data(base64Encoded: encoded))
+        XCTAssertThrowsError(try TeleDriveCrypto.decodeKeyBackup(blob, passphrase: "wrong passphrase"))
+    }
+
     func testDecodesPlainManifestCaption() throws {
         let json = #"{"id":"file-1","n":"clip.mp4","p":"/","m":"video/mp4","s":1234,"ct":1,"mt":2}"#
         let manifest = try TeleDriveManifestCodec.decode(caption: "td1:" + json, sharedKey: nil, ownDriveKey: nil)
