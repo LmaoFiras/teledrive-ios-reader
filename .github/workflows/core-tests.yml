@@ -1,4 +1,7 @@
 name: TeleDrive core tests
+concurrency:
+  group: teledrive-core-tests
+  cancel-in-progress: true
 on:
   push:
     branches: [main, master]
