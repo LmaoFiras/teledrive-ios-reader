@@ -42,7 +42,7 @@ final class TelegramSession {
                     apiId: pendingApiId,
                     applicationVersion: "1.0",
                     databaseDirectory: db.path,
-                    databaseEncryptionKey: nil,
+                    databaseEncryptionKey: try ReaderKeychain.tdlibDatabaseKey(),
                     deviceModel: "iPhone",
                     filesDirectory: files.path,
                     systemLanguageCode: Locale.current.identifier,
