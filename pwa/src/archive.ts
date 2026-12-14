@@ -26,6 +26,8 @@ export interface ArchiveScanResult {
   sharedKey?: Uint8Array;
   channelTitle: string;
   channel: Api.Channel;
+  saltCache: Map<number, Uint8Array>;
+  frameCache: Map<string, Uint8Array>;
 }
 
 function asNumber(value: {toJSNumber?: () => number} | number | undefined): number {
@@ -127,7 +129,11 @@ export async function scanTeleDriveArchive(client: TelegramClient, passphrase: s
     });
   }
   videos.sort((a, b) => a.name.localeCompare(b.name));
-  return { videos, contentKey: restored.key, ownDriveKey, sharedKey, channelTitle: storageChannel.title, channel: storageChannel };
+  return {
+    videos, contentKey: restored.key, ownDriveKey, sharedKey,
+    channelTitle: storageChannel.title, channel: storageChannel,
+    saltCache: new Map(), frameCache: new Map()
+  };
 }
 
 /** Fetches only the requested encrypted range. FileDownloader handles Telegram DC migration and CDN redirects. */
@@ -180,7 +186,6 @@ export async function readPlainRange(
   const output = new Uint8Array(count);
   let cursor = offset;
   let written = 0;
-  const salts = new Map<number, Uint8Array>();
   while (cursor < offset + count) {
     const part = video.parts.find(p => cursor >= p.plaintextOffset && cursor < p.plaintextOffset + p.plaintextSize);
     if (!part) throw new Error("A required TeleDrive video part is missing.");
@@ -188,19 +193,27 @@ export async function readPlainRange(
     const frameIndex = Math.floor(withinPart / TELEDRIVE_CHUNK_SIZE);
     const framePlainStart = frameIndex * TELEDRIVE_CHUNK_SIZE;
     const frameOffset = withinPart - framePlainStart;
-    let salt = salts.get(part.index);
-    if (!salt) {
-      const header = await readEncryptedRange(client, archive.channel, part, 0, 13);
-      salt = streamSalt(header);
-      salts.set(part.index, salt);
+    let plaintext = archive.frameCache.get(`${video.id}:${part.index}:${frameIndex}`);
+    if (!plaintext) {
+      let salt = archive.saltCache.get(part.index);
+      if (!salt) {
+        const header = await readEncryptedRange(client, archive.channel, part, 0, 13);
+        salt = streamSalt(header);
+        archive.saltCache.set(part.index, salt);
+      }
+      const encryptedOffset = encryptedFrameOffset(frameIndex);
+      const markerBytes = await readEncryptedRange(client, archive.channel, part, encryptedOffset, 4);
+      const marker = new DataView(markerBytes.buffer, markerBytes.byteOffset, 4).getUint32(0, false);
+      const sealedLength = marker & 0x7fffffff;
+      if (sealedLength < 16 || sealedLength > TELEDRIVE_CHUNK_SIZE + 16) throw new Error("Invalid encrypted frame marker.");
+      const frame = await readEncryptedRange(client, archive.channel, part, encryptedOffset, 4 + sealedLength);
+      plaintext = await decryptFrame(archive.contentKey, salt, frameIndex, frame);
+      if (archive.frameCache.size >= 2) {
+        const oldest = archive.frameCache.keys().next().value;
+        if (oldest) archive.frameCache.delete(oldest);
+      }
+      archive.frameCache.set(`${video.id}:${part.index}:${frameIndex}`, plaintext);
     }
-    const encryptedOffset = encryptedFrameOffset(frameIndex);
-    const markerBytes = await readEncryptedRange(client, archive.channel, part, encryptedOffset, 4);
-    const marker = new DataView(markerBytes.buffer, markerBytes.byteOffset, 4).getUint32(0, false);
-    const sealedLength = marker & 0x7fffffff;
-    if (sealedLength < 16 || sealedLength > TELEDRIVE_CHUNK_SIZE + 16) throw new Error("Invalid encrypted frame marker.");
-    const frame = await readEncryptedRange(client, archive.channel, part, encryptedOffset, 4 + sealedLength);
-    const plaintext = await decryptFrame(archive.contentKey, salt, frameIndex, frame);
     if (frameOffset >= plaintext.length) throw new Error("Encrypted frame is shorter than the requested video offset.");
     const available = Math.min(plaintext.length - frameOffset, part.plaintextSize - withinPart, offset + count - cursor);
     output.set(plaintext.subarray(frameOffset, frameOffset + available), written);
