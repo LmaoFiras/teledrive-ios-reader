@@ -16,7 +16,7 @@ jobs:
       - name: Run cross-platform core unit tests
         run: swift test
   ios-app:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
