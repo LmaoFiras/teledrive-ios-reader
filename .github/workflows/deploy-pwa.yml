@@ -39,5 +39,8 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: pwa/dist
+          name: teledrive-pages
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: teledrive-pages
