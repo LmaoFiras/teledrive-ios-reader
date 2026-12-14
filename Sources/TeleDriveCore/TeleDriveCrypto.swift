@@ -63,7 +63,6 @@ public enum TeleDriveCrypto {
     public static func decryptBlob(key: Data, blob: Data) throws -> Data {
         guard key.count == 32, blob.count > 28 else { throw TeleDriveFormatError.malformedData }
         do {
-            let nonce = try AES.GCM.Nonce(data: blob.prefix(12))
             var combined = Data(blob.prefix(12))
             combined.append(blob.dropFirst(12))
             let box = try AES.GCM.SealedBox(combined: combined)
