@@ -234,13 +234,13 @@ final class TelegramSession {
                 remoteId = value.document.document.remote.id
                 fileName = value.document.fileName
                 mimeType = value.document.mimeType
-                storedSize = value.document.document.size
+                storedSize = value.document.document.size > 0 ? value.document.document.size : value.document.document.expectedSize
             case .messageVideo(let value):
                 caption = value.caption.text
                 remoteId = value.video.video.remote.id
                 fileName = value.video.fileName
                 mimeType = value.video.mimeType
-                storedSize = value.video.video.size
+                storedSize = value.video.video.size > 0 ? value.video.video.size : value.video.video.expectedSize
             default:
                 continue
             }
