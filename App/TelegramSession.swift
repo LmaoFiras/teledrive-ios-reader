@@ -204,9 +204,8 @@ final class TelegramSession {
         guard !backupPath.isEmpty else { throw readerError("Telegram did not provide the small key-backup file.") }
         let backupData = try Data(contentsOf: URL(fileURLWithPath: backupPath))
         let restored = try TeleDriveCrypto.decodeKeyBackup(backupData, passphrase: passphrase)
-        guard restored.info.isOwnDriveKey else {
-            throw readerError("The key backup is not marked as this drive's own key; refusing to guess which key to use.")
-        }
+        let ownDriveKey = restored.info.isOwnDriveKey ? restored.key : nil
+        let sharedKey = restored.info.isOwnDriveKey ? nil : restored.key
 
         onStatus?("Decrypting file names and building the video list…")
         var grouped: [String: (TeleDriveManifest, [ReaderFilePart])] = [:]
@@ -235,8 +234,8 @@ final class TelegramSession {
             guard !remoteId.isEmpty else { continue }
             guard let manifest = try? TeleDriveManifestCodec.decode(
                 caption: caption,
-                sharedKey: nil,
-                ownDriveKey: restored.key
+                sharedKey: sharedKey,
+                ownDriveKey: ownDriveKey
             ) else { continue }
 
             let isVideo = manifest.mimeType.lowercased().hasPrefix("video/") ||
