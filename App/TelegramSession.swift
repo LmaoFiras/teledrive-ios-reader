@@ -278,7 +278,14 @@ final class TelegramSession {
             let sorted = parts.sorted { $0.index < $1.index }
             guard !sorted.isEmpty else { return nil }
             let expected = manifest.partCount > 0 ? manifest.partCount : 1
-            guard sorted.count == expected else { return nil }
+            guard sorted.count == expected,
+                  sorted.map(\.index) == Array(0..<expected) else { return nil }
+            var expectedOffset: Int64 = 0
+            for part in sorted {
+                guard part.plaintextOffset == expectedOffset else { return nil }
+                expectedOffset += part.plaintextSize
+            }
+            guard expectedOffset == manifest.sizeBytes else { return nil }
             return ReaderFile(
                 id: manifest.fileId,
                 messageId: 0,
