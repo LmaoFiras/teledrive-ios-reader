@@ -216,7 +216,9 @@ final class TelegramSession {
         let backupPath = downloadedBackup.local.path
         guard !backupPath.isEmpty else { throw readerError("Telegram did not provide the small key-backup file.") }
         let backupData = try Data(contentsOf: URL(fileURLWithPath: backupPath))
-        let restored = try TeleDriveCrypto.decodeKeyBackup(backupData, passphrase: passphrase)
+        let restored = try await Task.detached(priority: .userInitiated) {
+            try TeleDriveCrypto.decodeKeyBackup(backupData, passphrase: passphrase)
+        }.value
         let ownDriveKey = restored.info.isOwnDriveKey ? restored.key : nil
         let sharedKey = restored.info.isOwnDriveKey ? nil : restored.key
 
