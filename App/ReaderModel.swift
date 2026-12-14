@@ -54,11 +54,15 @@ final class ReaderModel: ObservableObject {
     }
 
     func submitCode() {
-        Task { await telegram?.submitCode(code) }
+        let submittedCode = code
+        code = ""
+        Task { await telegram?.submitCode(submittedCode) }
     }
 
     func submitPassword() {
-        Task { await telegram?.submitPassword(password) }
+        let submittedPassword = password
+        password = ""
+        Task { await telegram?.submitPassword(submittedPassword) }
     }
 
     func submitEmailAddress() {
@@ -66,13 +70,17 @@ final class ReaderModel: ObservableObject {
     }
 
     func submitEmailCode() {
-        Task { await telegram?.submitEmailCode(emailCode) }
+        let submittedCode = emailCode
+        emailCode = ""
+        Task { await telegram?.submitEmailCode(submittedCode) }
     }
 
     func scanArchive() {
+        let recoveryPassphrase = passphrase
+        passphrase = ""
         Task {
             do {
-                files = try await telegram?.findTeleDriveVideos(passphrase: passphrase) ?? []
+                files = try await telegram?.findTeleDriveVideos(passphrase: recoveryPassphrase) ?? []
                 status = "Found \(files.count) encrypted video files."
             } catch {
                 status = "Archive scan failed: \(error.localizedDescription)"
