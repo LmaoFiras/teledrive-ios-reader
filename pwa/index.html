@@ -37,6 +37,16 @@
         </div>
         <p id="status" class="status" role="status">Not connected.</p>
       </section>
+      <section class="panel" id="scan-area" hidden>
+        <h2>Scan your existing archive</h2>
+        <p class="muted">The recovery passphrase is processed in this page and is not sent to a custom server.</p>
+        <form id="scan-form">
+          <label>TeleDrive recovery passphrase<input id="passphrase" type="password" autocomplete="off" required /></label>
+          <button id="scan-button" type="submit">Verify and scan archive</button>
+        </form>
+        <p id="scan-status" class="status" role="status"></p>
+        <ul id="video-list"></ul>
+      </section>
       <section class="panel">
         <h2>Privacy notes</h2>
         <ul>
