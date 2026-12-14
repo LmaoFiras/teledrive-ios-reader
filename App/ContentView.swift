@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var model: ReaderModel
+    @State private var selectedFile: ReaderFile?
 
     var body: some View {
         NavigationStack {
@@ -38,17 +39,36 @@ struct ContentView: View {
                 if !model.files.isEmpty {
                     Section("Videos") {
                         ForEach(model.files) { file in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(file.name)
-                                Text(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                            Button {
+                                selectedFile = file
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(file.name)
+                                            .foregroundStyle(.primary)
+                                        Text(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "play.circle")
+                                        .font(.title2)
+                                }
                             }
                         }
                     }
                 }
             }
             .navigationTitle("TeleDrive Reader")
+            .sheet(item: $selectedFile) { file in
+                NavigationStack {
+                    if let session = model.sessionForPlayback() {
+                        VideoPlaybackView(file: file, session: session)
+                    } else {
+                        Text("Telegram session is no longer available.")
+                    }
+                }
+            }
         }
     }
 }
