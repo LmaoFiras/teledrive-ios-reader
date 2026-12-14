@@ -128,9 +128,22 @@ final class TelegramSession {
         guard !passphrase.isEmpty else { throw readerError("Enter the TeleDrive recovery passphrase.") }
 
         onStatus?("Locating the existing private TeleDrive channel…")
-        let candidates = try await api.searchChatsOnServer(query: "TeleDrive", limit: 50, typeFilter: nil)
+        var candidateIds = Set<Int64>()
+        if let found = try? await api.searchChatsOnServer(query: "TeleDrive", limit: 50, typeFilter: nil) {
+            candidateIds.formUnion(found.chatIds)
+        }
+        if let found = try? await api.searchChats(query: "TeleDrive", limit: 50) {
+            candidateIds.formUnion(found.chatIds)
+        }
+        for list in [ChatList.chatListMain, ChatList.chatListArchive] {
+            _ = try? await api.loadChats(chatList: list, limit: 100)
+            if let chats = try? await api.getChats(chatList: list, limit: 1000) {
+                candidateIds.formUnion(chats.chatIds)
+            }
+        }
+
         var storageChatId: Int64?
-        for chatId in candidates.chatIds {
+        for chatId in candidateIds {
             guard let chat = try? await api.getChat(chatId: chatId),
                   case .chatTypeSupergroup(let group) = chat.type,
                   group.isChannel else { continue }
