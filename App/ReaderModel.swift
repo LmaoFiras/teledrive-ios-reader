@@ -1,0 +1,65 @@
+import Foundation
+import SwiftUI
+
+@MainActor
+final class ReaderModel: ObservableObject {
+    @Published var apiId = ""
+    @Published var apiHash = ""
+    @Published var phone = ""
+    @Published var code = ""
+    @Published var password = ""
+    @Published var passphrase = ""
+    @Published var status = "Enter Telegram API credentials to begin."
+    @Published var isReady = false
+    @Published var files: [ReaderFile] = []
+
+    private var telegram: TelegramSession?
+
+    func connect() {
+        guard let id = Int(apiId), id > 0, !apiHash.isEmpty else {
+            status = "Enter a valid API ID and API hash."
+            return
+        }
+        let session = TelegramSession()
+        telegram = session
+        session.onStatus = { [weak self] text in
+            Task { @MainActor in self?.status = text }
+        }
+        session.onReady = { [weak self] in
+            Task { @MainActor in self?.isReady = true }
+        }
+        session.start(apiId: id, apiHash: apiHash)
+    }
+
+    func submitPhone() {
+        Task { await telegram?.submitPhone(phone) }
+    }
+
+    func submitCode() {
+        Task { await telegram?.submitCode(code) }
+    }
+
+    func submitPassword() {
+        Task { await telegram?.submitPassword(password) }
+    }
+
+    func scanArchive() {
+        Task {
+            do {
+                files = try await telegram?.findTeleDriveVideos(passphrase: passphrase) ?? []
+                status = "Found \(files.count) video files."
+            } catch {
+                status = "Archive scan failed: \(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+struct ReaderFile: Identifiable, Hashable {
+    let id: String
+    let messageId: Int64
+    let remoteFileId: String
+    let name: String
+    let size: Int64
+    let encrypted: Bool
+}
