@@ -49,13 +49,12 @@ final class TelegramSession {
         do {
             switch state {
             case .authorizationStateWaitTdlibParameters:
-                let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                var root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                     .appendingPathComponent("TeleDriveReader", isDirectory: true)
                 let db = root.appendingPathComponent("db", isDirectory: true)
                 let files = root.appendingPathComponent("files", isDirectory: true)
                 try FileManager.default.createDirectory(at: db, withIntermediateDirectories: true)
                 try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
-                var root = root
                 var backupValues = URLResourceValues()
                 backupValues.isExcludedFromBackup = true
                 try root.setResourceValues(backupValues)
