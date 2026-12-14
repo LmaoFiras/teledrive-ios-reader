@@ -61,14 +61,14 @@ final class TelegramSession {
             case .authorizationStateWaitPassword:
                 onStatus?("Enter your Telegram two-step verification password.")
             case .authorizationStateReady:
-                onStatus?("Telegram connected. Searching for the TeleDrive channel.")
+                onStatus?("Telegram connected. Ready to scan your private TeleDrive channel.")
                 onReady?()
             case .authorizationStateWaitEmailAddress:
-                onStatus?("Telegram requires an email address; this sign-in step is not yet supported in this build.")
+                onStatus?("Telegram requires an email address; this sign-in step is not yet supported.")
             case .authorizationStateWaitEmailCode:
-                onStatus?("Telegram requires an email code; this sign-in step is not yet supported in this build.")
+                onStatus?("Telegram requires an email code; this sign-in step is not yet supported.")
             case .authorizationStateWaitOtherDeviceConfirmation:
-                onStatus?("Telegram QR sign-in is not yet supported in this build.")
+                onStatus?("Telegram QR sign-in is not yet supported.")
             case .authorizationStateWaitRegistration:
                 onStatus?("This Telegram account needs registration before it can continue.")
             case .authorizationStateClosing, .authorizationStateClosed:
@@ -99,10 +99,150 @@ final class TelegramSession {
     }
 
     func findTeleDriveVideos(passphrase: String) async throws -> [ReaderFile] {
-        // Archive discovery is intentionally gated until channel ownership and key-backup parsing
-        // are verified against the actual TDLib session. Never guess a matching channel by title.
-        throw NSError(domain: "TeleDriveReader", code: 1001, userInfo: [
-            NSLocalizedDescriptionKey: "Telegram sign-in works, but TeleDrive channel discovery and streaming are not complete yet."
-        ])
+        guard let api else { throw readerError("Telegram is not connected.") }
+        guard !passphrase.isEmpty else { throw readerError("Enter the TeleDrive recovery passphrase.") }
+
+        onStatus?("Locating the existing private TeleDrive channel…")
+        let candidates = try await api.searchChatsOnServer(query: "TeleDrive", limit: 50, typeFilter: nil)
+        var storageChatId: Int64?
+        for chatId in candidates.chatIds {
+            guard let chat = try? await api.getChat(chatId: chatId),
+                  case .chatTypeSupergroup(let group) = chat.type,
+                  group.isChannel else { continue }
+            guard let fullInfo = try? await api.getSupergroupFullInfo(supergroupId: group.supergroupId),
+                  fullInfo.description.contains("#teledrive-storage") else { continue }
+            storageChatId = chatId
+            break
+        }
+        guard let chatId = storageChatId else {
+            throw readerError("I couldn't verify a private TeleDrive channel with its official storage marker. No channel or archive was changed.")
+        }
+
+        onStatus?("Reading the encrypted archive index…")
+        var history: [Message] = []
+        var fromId: Int64 = 0
+        for _ in 0..<100 {
+            let page = try await api.getChatHistory(
+                chatId: chatId,
+                fromMessageId: fromId,
+                limit: 100,
+                offset: 0,
+                onlyLocal: false
+            )
+            let batch = page.messages ?? []
+            if batch.isEmpty { break }
+            history.append(contentsOf: batch)
+            let oldest = batch.map(\.id).min() ?? 0
+            if oldest == 0 || oldest == fromId { break }
+            fromId = oldest
+            if history.count >= 10_000 { break }
+        }
+
+        onStatus?("Restoring the local decryption key…")
+        var backupRemoteId: String?
+        for message in history {
+            guard case .messageDocument(let documentMessage) = message.content else { continue }
+            if documentMessage.caption.text.contains("#teledrive-keybackup") {
+                backupRemoteId = documentMessage.document.document.remote.id
+                break
+            }
+        }
+        guard let backupRemoteId, !backupRemoteId.isEmpty else {
+            throw readerError("The TeleDrive key-backup message wasn't found in the verified channel.")
+        }
+
+        let remoteBackup = try await api.getRemoteFile(fileType: nil, remoteFileId: backupRemoteId)
+        let downloadedBackup = try await api.downloadFile(
+            fileId: remoteBackup.id,
+            priority: 32,
+            offset: 0,
+            limit: 0,
+            synchronous: true
+        )
+        let backupPath = downloadedBackup.local.path
+        guard !backupPath.isEmpty else { throw readerError("Telegram did not provide the small key-backup file.") }
+        let backupData = try Data(contentsOf: URL(fileURLWithPath: backupPath))
+        let restored = try TeleDriveCrypto.decodeKeyBackup(backupData, passphrase: passphrase)
+        guard restored.info.isOwnDriveKey else {
+            throw readerError("The key backup is not marked as this drive's own key; refusing to guess which key to use.")
+        }
+
+        onStatus?("Decrypting file names and building the video list…")
+        var grouped: [String: (TeleDriveManifest, [ReaderFilePart])] = [:]
+        for message in history {
+            let caption: String
+            let remoteId: String
+            let fileName: String
+            let mimeType: String
+            let size: Int64
+            switch message.content {
+            case .messageDocument(let value):
+                caption = value.caption.text
+                remoteId = value.document.document.remote.id
+                fileName = value.document.fileName
+                mimeType = value.document.mimeType
+                size = value.document.document.size
+            case .messageVideo(let value):
+                caption = value.caption.text
+                remoteId = value.video.video.remote.id
+                fileName = value.video.fileName
+                mimeType = value.video.mimeType
+                size = value.video.video.size
+            default:
+                continue
+            }
+            guard !remoteId.isEmpty else { continue }
+            guard let manifest = try? TeleDriveManifestCodec.decode(
+                caption: caption,
+                sharedKey: nil,
+                ownDriveKey: restored.key
+            ) else { continue }
+
+            let isVideo = manifest.mimeType.lowercased().hasPrefix("video/") ||
+                fileName.lowercased().hasSuffix(".mp4") ||
+                fileName.lowercased().hasSuffix(".mov") ||
+                mimeType.lowercased().hasPrefix("video/")
+            guard isVideo else { continue }
+            let partSize = manifest.partSize > 0 ? manifest.partSize : size
+            let part = ReaderFilePart(
+                index: manifest.partIndex,
+                plaintextOffset: manifest.partOffset,
+                plaintextSize: partSize,
+                remoteFileId: remoteId
+            )
+            if var existing = grouped[manifest.fileId] {
+                existing.1.append(part)
+                grouped[manifest.fileId] = existing
+            } else {
+                grouped[manifest.fileId] = (manifest, [part])
+            }
+        }
+
+        let files = grouped.values.compactMap { manifest, parts -> ReaderFile? in
+            let sorted = parts.sorted { $0.index < $1.index }
+            guard !sorted.isEmpty else { return nil }
+            let expected = manifest.partCount > 0 ? manifest.partCount : 1
+            guard sorted.count == expected else { return nil }
+            return ReaderFile(
+                id: manifest.fileId,
+                messageId: 0,
+                remoteFileId: sorted[0].remoteFileId,
+                name: manifest.name,
+                size: manifest.sizeBytes,
+                encrypted: manifest.encrypted,
+                parts: sorted,
+                contentKey: restored.key
+            )
+        }
+        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+
+        guard !files.isEmpty else {
+            throw readerError("The channel was verified and the key restored, but no complete video manifests were found.")
+        }
+        return files
+    }
+
+    private func readerError(_ message: String) -> NSError {
+        NSError(domain: "TeleDriveReader", code: 1001, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }
