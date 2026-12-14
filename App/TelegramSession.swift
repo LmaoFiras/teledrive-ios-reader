@@ -54,6 +54,13 @@ final class TelegramSession {
                 let files = root.appendingPathComponent("files", isDirectory: true)
                 try FileManager.default.createDirectory(at: db, withIntermediateDirectories: true)
                 try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+                var backupValues = URLResourceValues()
+                backupValues.isExcludedFromBackup = true
+                try root.setResourceValues(backupValues)
+                let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
+                try FileManager.default.setAttributes(protection, ofItemAtPath: root.path)
+                try FileManager.default.setAttributes(protection, ofItemAtPath: db.path)
+                try FileManager.default.setAttributes(protection, ofItemAtPath: files.path)
                 try await api.setTdlibParameters(
                     apiHash: pendingApiHash,
                     apiId: pendingApiId,
