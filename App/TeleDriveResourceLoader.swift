@@ -84,29 +84,28 @@ final class TeleDriveResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
                 saltQueue.sync { salts[part.remoteFileId] = salt }
             }
 
-            let markerData = try await session.readRemoteRange(
+            let maximumStoredFrame = Int64(4 + TeleDriveCrypto.chunkSize + 16)
+            let frameSpan = min(maximumStoredFrame, part.storedSize - frameStart)
+            guard frameSpan >= 20 else { throw loaderError("Encrypted frame is outside the stored part.") }
+            let frameBytes = try await session.readRemoteRange(
                 remoteFileId: part.remoteFileId,
                 offset: frameStart,
-                count: 4
+                count: frameSpan
             )
-            let marker = markerData.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+            let marker = frameBytes.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
             let sealedLength = Int64(marker & 0x7fff_ffff)
-            guard sealedLength >= 16, sealedLength <= Int64(TeleDriveCrypto.chunkSize + 16) else {
+            guard sealedLength >= 16,
+                  sealedLength <= Int64(TeleDriveCrypto.chunkSize + 16),
+                  Int64(frameBytes.count) >= 4 + sealedLength else {
                 throw loaderError("Invalid encrypted frame length.")
             }
-            let sealed = try await session.readRemoteRange(
-                remoteFileId: part.remoteFileId,
-                offset: frameStart + 4,
-                count: sealedLength
-            )
-            var frameBytes = markerData
-            frameBytes.append(sealed)
+            let authenticatedFrame = Data(frameBytes.prefix(Int(4 + sealedLength)))
 
             let plaintext = try TeleDriveCrypto.decryptFrame(
                 key: file.contentKey,
                 salt: salt,
                 frameIndex: frameIndex,
-                frameBytes: frameBytes
+                frameBytes: authenticatedFrame
             )
             guard frameOffset < Int64(plaintext.count) else {
                 throw loaderError("Encrypted frame does not contain the requested byte.")
