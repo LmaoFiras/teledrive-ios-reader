@@ -30,8 +30,15 @@ final class TeleDriveResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
                     let remaining = request.requestsAllDataToEndOfResource
                         ? max(0, file.size - offset)
                         : Int64(request.requestedLength)
-                    let bytes = try await readPlaintext(offset: offset, count: remaining)
-                    request.respond(with: bytes)
+                    var cursor = offset
+                    let end = offset + remaining
+                    while cursor < end {
+                        let sliceCount = min(Int64(TeleDriveCrypto.chunkSize), end - cursor)
+                        let bytes = try await readPlaintext(offset: cursor, count: sliceCount)
+                        guard !bytes.isEmpty else { throw loaderError("The encrypted stream ended before the requested range.") }
+                        request.respond(with: bytes)
+                        cursor += Int64(bytes.count)
+                    }
                 }
                 loadingRequest.finishLoading()
             } catch {
