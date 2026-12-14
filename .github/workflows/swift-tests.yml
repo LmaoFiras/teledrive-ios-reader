@@ -1,16 +1,26 @@
-name: Swift tests
+name: iOS build and tests
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
-    branches: [main]
+    branches: [main, master]
   workflow_dispatch:
 jobs:
-  test:
-    runs-on: macos-14
+  core-tests:
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Select Swift
-        run: swift --version
-      - name: Run tests
+      - name: Run core unit tests
         run: swift test
+  ios-app:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Resolve Swift packages
+        run: xcodebuild -resolvePackageDependencies -project TeleDriveReader.xcodeproj -scheme TeleDriveReader
+      - name: Build iOS Simulator app
+        run: xcodebuild -project TeleDriveReader.xcodeproj -scheme TeleDriveReader -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
