@@ -137,5 +137,20 @@ export function decodePlainManifest(json: string): Manifest {
   if (!value.id || !value.n) throw new Error("Invalid TeleDrive manifest.");
   return value;
 }
+export async function decodeManifest(caption: string, sharedKey?: Uint8Array, ownDriveKey?: Uint8Array): Promise<Manifest> {
+  let json: string;
+  if (caption.startsWith("td1:")) {
+    json = caption.slice(4);
+  } else if (caption.startsWith("tde1:")) {
+    if (!sharedKey) throw new Error("The shared TeleDrive key is not available.");
+    json = new TextDecoder().decode(await decryptBlob(sharedKey, b64ToBytes(caption.slice(5))));
+  } else if (caption.startsWith("tdk1:")) {
+    if (!ownDriveKey) throw new Error("The own-drive key is not available.");
+    json = new TextDecoder().decode(await decryptBlob(ownDriveKey, b64ToBytes(caption.slice(5))));
+  } else {
+    throw new Error("Unrecognized TeleDrive manifest caption.");
+  }
+  return decodePlainManifest(json);
+}
 export function decodeBase64(value: string): Uint8Array { return b64ToBytes(value); }
 export function encodeBase64(value: Uint8Array): string { return bytesToB64(value); }
