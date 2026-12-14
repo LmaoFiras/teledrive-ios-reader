@@ -6,6 +6,7 @@ final class TeleDriveResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
     private let file: ReaderFile
     private let session: TelegramSession
     private var salts: [String: Data] = [:]
+    private let saltQueue = DispatchQueue(label: "com.firas.teledrive.salt-cache")
 
     init(file: ReaderFile, session: TelegramSession) {
         self.file = file
@@ -75,12 +76,12 @@ final class TeleDriveResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
             let frameStart = Int64(TeleDriveCrypto.encryptedFrameOffset(frameIndex))
 
             let salt: Data
-            if let cached = salts[part.remoteFileId] {
+            if let cached = saltQueue.sync(execute: { salts[part.remoteFileId] }) {
                 salt = cached
             } else {
                 let header = try await session.readRemoteRange(remoteFileId: part.remoteFileId, offset: 0, count: 13)
                 salt = try TeleDriveCrypto.streamSalt(fromHeader: header)
-                salts[part.remoteFileId] = salt
+                saltQueue.sync { salts[part.remoteFileId] = salt }
             }
 
             let markerData = try await session.readRemoteRange(
