@@ -29,7 +29,7 @@ final class TeleDriveCryptoTests: XCTestCase {
         nonceData.append(contentsOf: [0, 0, 0, UInt8(index)])
         let nonce = try AES.GCM.Nonce(data: nonceData)
 
-        var aad = Data([0, 0, 0, 1, 0, 0, 0, UInt8(index), 1])
+        let aad = Data([0, 0, 0, 1, 0, 0, 0, UInt8(index), 1])
         let sealed = try AES.GCM.seal(
             plaintext,
             using: SymmetricKey(data: keyData),
