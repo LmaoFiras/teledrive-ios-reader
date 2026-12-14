@@ -174,6 +174,7 @@ final class TelegramSession {
 
         onStatus?("Reading the encrypted archive index…")
         var history: [Message] = []
+        var seenMessageIds = Set<Int64>()
         var fromId: Int64 = 0
         for _ in 0..<100 {
             let page = try await api.getChatHistory(
@@ -185,7 +186,7 @@ final class TelegramSession {
             )
             let batch = page.messages ?? []
             if batch.isEmpty { break }
-            history.append(contentsOf: batch)
+            history.append(contentsOf: batch.filter { seenMessageIds.insert($0.id).inserted })
             let oldest = batch.map(\.id).min() ?? 0
             if oldest == 0 || oldest == fromId { break }
             fromId = oldest
