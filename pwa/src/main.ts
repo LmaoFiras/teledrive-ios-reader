@@ -1,6 +1,6 @@
 import { TelegramClient } from "teleproto";
 import { MemorySession } from "teleproto/sessions";
-import { scanTeleDriveArchive } from "./archive";
+import { readPlainRange, scanTeleDriveArchive, type ArchiveScanResult } from "./archive";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const connectForm = $("connect-form") as HTMLFormElement;
@@ -16,9 +16,41 @@ const scanForm = $("scan-form") as HTMLFormElement;
 const scanButton = $("scan-button") as HTMLButtonElement;
 const scanStatus = $("scan-status");
 const videoList = $("video-list");
+const playerArea = $("player-area");
+const player = $("video-player") as HTMLVideoElement;
 
 let client: TelegramClient | undefined;
+let archive: ArchiveScanResult | undefined;
 let pendingResolve: ((value: string) => void) | undefined;
+
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+  void navigator.serviceWorker.register(new URL("sw.js", document.baseURI), { scope: new URL("./", document.baseURI).pathname })
+    .catch(error => { scanStatus.textContent = `Safari streaming worker could not be registered: ${String(error)}`; });
+}
+
+navigator.serviceWorker?.addEventListener("message", async event => {
+  const port = event.ports[0];
+  const request = event.data as { type?: string; videoId?: string; offset?: number; count?: number };
+  if (!port || !archive || !client || !request.videoId) return;
+  const video = archive.videos.find(item => item.id === request.videoId);
+  if (!video) {
+    port.postMessage({ error: "This video is not in the verified archive index." });
+    return;
+  }
+  if (request.type === "td-meta") {
+    port.postMessage({ size: video.size, mimeType: video.mimeType });
+    return;
+  }
+  if (request.type === "td-range" && Number.isSafeInteger(request.offset) && Number.isSafeInteger(request.count)) {
+    try {
+      const bytes = await readPlainRange(client, archive, video, request.offset!, request.count!);
+      const buffer = bytes.buffer as ArrayBuffer;
+      port.postMessage({ bytes: buffer }, [buffer]);
+    } catch (error) {
+      port.postMessage({ error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+});
 
 function ask(prompt: string, label: string, inputType = "text"): Promise<string> {
   authPrompt.textContent = prompt;
@@ -84,18 +116,41 @@ scanForm.addEventListener("submit", async event => {
   scanButton.disabled = true;
   scanStatus.textContent = "Verifying the private TeleDrive channel and decrypting its index…";
   videoList.replaceChildren();
+  player.pause();
+  player.removeAttribute("src");
+  playerArea.hidden = true;
   try {
-    const result = await scanTeleDriveArchive(client, passphrase);
-    scanStatus.textContent = `Verified ${result.channelTitle}. Found ${result.videos.length} complete encrypted video(s). Playback is the next integration step.`;
-    for (const video of result.videos) {
+    archive = await scanTeleDriveArchive(client, passphrase);
+    scanStatus.textContent = `Verified ${archive.channelTitle}. Found ${archive.videos.length} complete encrypted video(s). Tap Play to stream.`;
+    for (const video of archive.videos) {
       const item = document.createElement("li");
+      const details = document.createElement("span");
       const size = video.size >= 1_073_741_824
         ? (video.size / 1_073_741_824).toFixed(2) + " GB"
         : (video.size / 1_048_576).toFixed(1) + " MB";
-      item.textContent = `${video.name} · ${size}`;
+      details.textContent = `${video.name} · ${size}`;
+      const play = document.createElement("button");
+      play.type = "button";
+      play.className = "play-button";
+      play.textContent = "Play";
+      play.addEventListener("click", async () => {
+        await navigator.serviceWorker.ready;
+        if (!navigator.serviceWorker.controller) {
+          scanStatus.textContent = "Safari has installed the streaming worker. Reload this page once, then scan again.";
+          return;
+        }
+        playerArea.hidden = false;
+        player.pause();
+        player.src = new URL(`__tdstream/${encodeURIComponent(video.id)}`, document.baseURI).href;
+        player.load();
+        try { await player.play(); }
+        catch { scanStatus.textContent = "Tap Play in the video controls to begin."; }
+      });
+      item.append(details, play);
       videoList.append(item);
     }
   } catch (error) {
+    archive = undefined;
     scanStatus.textContent = error instanceof Error ? error.message : String(error);
   } finally {
     scanButton.disabled = false;
