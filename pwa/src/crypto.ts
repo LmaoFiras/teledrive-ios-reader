@@ -2,6 +2,9 @@ const CHUNK_SIZE = 1_048_576;
 const STREAM_MAGIC = new Uint8Array([0x54, 0x44, 0x45, 0x31]);
 const BACKUP_MAGIC = new Uint8Array([0x54, 0x44, 0x4b, 0x42]);
 
+function source(data: Uint8Array): ArrayBuffer {
+  return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+}
 function u16(data: Uint8Array, offset: number): number {
   return (data[offset] << 8) | data[offset + 1];
 }
@@ -31,7 +34,7 @@ function bytesToB64(value: Uint8Array): string {
 }
 async function importAes(key: Uint8Array): Promise<CryptoKey> {
   if (key.length !== 32) throw new Error("Invalid AES-256 key length.");
-  return crypto.subtle.importKey("raw", key, "AES-GCM", false, ["decrypt"]);
+  return crypto.subtle.importKey("raw", source(key), "AES-GCM", false, ["decrypt"]);
 }
 
 export function streamSalt(header: Uint8Array): Uint8Array {
@@ -56,9 +59,9 @@ export async function decryptFrame(keyBytes: Uint8Array, salt: Uint8Array, frame
   const sealed = frame.slice(4, 4 + sealedLength);
   try {
     const plain = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: aad, tagLength: 128 },
+      { name: "AES-GCM", iv: source(nonce), additionalData: source(aad), tagLength: 128 },
       await importAes(keyBytes),
-      sealed
+      source(sealed)
     );
     return new Uint8Array(plain);
   } catch {
@@ -70,9 +73,9 @@ export async function decryptBlob(keyBytes: Uint8Array, blob: Uint8Array): Promi
   if (blob.length <= 28) throw new Error("Malformed encrypted TeleDrive blob.");
   try {
     const plain = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: blob.slice(0, 12), tagLength: 128 },
+      { name: "AES-GCM", iv: source(blob.slice(0, 12)), tagLength: 128 },
       await importAes(keyBytes),
-      blob.slice(12)
+      source(blob.slice(12))
     );
     return new Uint8Array(plain);
   } catch {
@@ -94,9 +97,9 @@ export async function decodeKeyBackup(blob: Uint8Array, passphrase: string): Pro
   if (hintLength > 512 || cursor + hintLength > blob.length) throw new Error("Malformed key backup hint.");
   const hintBytes = blob.slice(cursor, cursor + hintLength); cursor += hintLength;
   const hint = new TextDecoder().decode(hintBytes) || undefined;
-  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+  const material = await crypto.subtle.importKey("raw", source(new TextEncoder().encode(passphrase)), "PBKDF2", false, ["deriveKey"]);
   const derived = await crypto.subtle.deriveKey(
-    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+    { name: "PBKDF2", hash: "SHA-256", salt: source(salt), iterations },
     material,
     { name: "AES-GCM", length: 256 },
     false,
@@ -106,9 +109,9 @@ export async function decodeKeyBackup(blob: Uint8Array, passphrase: string): Pro
   if (encrypted.length < 28) throw new Error("Malformed key backup payload.");
   try {
     const raw = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: encrypted.slice(0, 12), tagLength: 128 },
+      { name: "AES-GCM", iv: source(encrypted.slice(0, 12)), tagLength: 128 },
       derived,
-      encrypted.slice(12)
+      source(encrypted.slice(12))
     );
     const key = new Uint8Array(raw);
     if (key.length !== 32) throw new Error("Unexpected drive key length.");
