@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#101318" />
+    <meta name="description" content="Private, on-device TeleDrive archive reader." />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="stylesheet" href="./src/style.css" />
+    <title>TeleDrive Reader</title>
+  </head>
+  <body>
+    <main class="shell">
+      <header>
+        <div class="eyebrow">PRIVATE ARCHIVE PLAYER</div>
+        <h1>TeleDrive Reader</h1>
+        <p class="sub">A browser-based reader. Your archive stays in Telegram.</p>
+      </header>
+      <section class="notice">
+        <strong>Experimental build</strong>
+        <p>This version is a connection prototype. It does not yet scan or play your archive. Do not use it as your only way to access important files.</p>
+      </section>
+      <section class="panel">
+        <h2>Connect Telegram</h2>
+        <p class="muted">Create an API ID and API hash at <a href="https://my.telegram.org" target="_blank" rel="noreferrer">my.telegram.org</a>. Enter them only on this device.</p>
+        <form id="connect-form">
+          <label>API ID<input id="api-id" inputmode="numeric" autocomplete="off" required /></label>
+          <label>API hash<input id="api-hash" type="password" autocomplete="off" required /></label>
+          <button id="connect" type="submit">Connect securely</button>
+        </form>
+        <div id="auth-area" hidden>
+          <p id="auth-prompt" class="muted"></p>
+          <form id="auth-form">
+            <label id="auth-label">Telegram detail<input id="auth-input" autocomplete="off" required /></label>
+            <button type="submit">Continue</button>
+          </form>
+        </div>
+        <p id="status" class="status" role="status">Not connected.</p>
+      </section>
+      <section class="panel">
+        <h2>Privacy notes</h2>
+        <ul>
+          <li>Login details are used by this browser to connect directly to Telegram.</li>
+          <li>This prototype does not send your passphrase or archive to a custom server.</li>
+          <li>Do not share Telegram login codes, 2-step passwords, API hashes, or recovery passphrases with anyone.</li>
+        </ul>
+      </section>
+      <footer>Runs in Safari · No app signing required · Not yet release-ready</footer>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
