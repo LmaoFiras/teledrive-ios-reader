@@ -9,8 +9,16 @@ on:
 permissions: {}
 
 jobs:
-  probe:
+  plain:
     runs-on: ubuntu-latest
     steps:
-      - name: Confirm hosted runner allocation
+      - name: Confirm plain hosted runner
         run: echo "HOSTED_RUNNER_OK"
+
+  pages-environment:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - name: Confirm Pages environment runner
+        run: echo "PAGES_ENVIRONMENT_RUNNER_OK"
