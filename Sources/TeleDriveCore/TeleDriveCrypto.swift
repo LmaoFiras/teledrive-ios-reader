@@ -1,6 +1,5 @@
 import Foundation
-import CryptoKit
-import CommonCrypto
+import Crypto
 
 public enum TeleDriveFormatError: Error, Equatable {
     case invalidHeader, unsupportedVersion, malformedData, authenticationFailed
@@ -101,27 +100,23 @@ public enum TeleDriveCrypto {
     }
 
     private static func pbkdf2SHA256(password: String, salt: Data, iterations: Int, keyLength: Int) throws -> Data {
-        var output = Data(count: keyLength)
-        let passwordBytes = Array(password.utf8CString)
-        let status = output.withUnsafeMutableBytes { out in
-            salt.withUnsafeBytes { saltBytes in
-                passwordBytes.withUnsafeBufferPointer { pass in
-                    CCKeyDerivationPBKDF(
-                        CCPBKDFAlgorithm(kCCPBKDF2),
-                        pass.baseAddress,
-                        passwordBytes.count - 1,
-                        saltBytes.bindMemory(to: UInt8.self).baseAddress!,
-                        salt.count,
-                        CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
-                        UInt32(iterations),
-                        out.bindMemory(to: UInt8.self).baseAddress!,
-                        keyLength
-                    )
+        guard iterations > 0, keyLength > 0, keyLength <= 32 else {
+            throw TeleDriveFormatError.invalidPassphraseOrBackup
+        }
+        let passwordKey = SymmetricKey(data: Data(password.utf8))
+        var block = salt
+        block.append(contentsOf: [0, 0, 0, 1])
+        var u = Data(HMAC<SHA256>.authenticationCode(for: block, using: passwordKey))
+        var derived = u
+        if iterations > 1 {
+            for _ in 1..<iterations {
+                u = Data(HMAC<SHA256>.authenticationCode(for: u, using: passwordKey))
+                for index in derived.indices {
+                    derived[index] ^= u[index]
                 }
             }
         }
-        guard status == kCCSuccess else { throw TeleDriveFormatError.invalidPassphraseOrBackup }
-        return output
+        return derived.prefix(keyLength)
     }
 
     private static func readUInt16BE(_ data: Data, at offset: Int) -> UInt16 {
