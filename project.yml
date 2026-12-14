@@ -4,6 +4,9 @@ options:
     iOS: "16.0"
   createIntermediateGroups: true
 packages:
+  Crypto:
+    url: https://github.com/apple/swift-crypto
+    from: 3.0.0
   TDLibKit:
     url: https://github.com/Swiftgram/TDLibKit
     branch: main
@@ -15,6 +18,8 @@ targets:
       - path: App
       - path: Sources/TeleDriveCore
     dependencies:
+      - package: Crypto
+        product: Crypto
       - package: TDLibKit
         product: TDLibKit
     settings:
