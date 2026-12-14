@@ -227,20 +227,17 @@ final class TelegramSession {
             let remoteId: String
             let fileName: String
             let mimeType: String
-            let size: Int64
             switch message.content {
             case .messageDocument(let value):
                 caption = value.caption.text
                 remoteId = value.document.document.remote.id
                 fileName = value.document.fileName
                 mimeType = value.document.mimeType
-                size = value.document.document.size
             case .messageVideo(let value):
                 caption = value.caption.text
                 remoteId = value.video.video.remote.id
                 fileName = value.video.fileName
                 mimeType = value.video.mimeType
-                size = value.video.video.size
             default:
                 continue
             }
@@ -256,7 +253,7 @@ final class TelegramSession {
                 fileName.lowercased().hasSuffix(".mov") ||
                 mimeType.lowercased().hasPrefix("video/")
             guard isVideo else { continue }
-            let partSize = manifest.partSize > 0 ? manifest.partSize : size
+            let partSize = manifest.partSize > 0 ? manifest.partSize : manifest.sizeBytes
             let part = ReaderFilePart(
                 index: manifest.partIndex,
                 plaintextOffset: manifest.partOffset,
