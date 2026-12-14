@@ -21,8 +21,7 @@ final class TelegramSession {
     var onStatus: ((String) -> Void)?
     var onReady: (() -> Void)?
 
-    private let manager = TDLibClientManager()
-    private var client: TDLibClient?
+    private var client: TdClientImpl?
     private var api: TdApi?
     private var pendingApiId = 0
     private var pendingApiHash = ""
@@ -32,8 +31,10 @@ final class TelegramSession {
     func start(apiId: Int, apiHash: String) {
         pendingApiId = apiId
         pendingApiHash = apiHash
-        let client = manager.createClient { [weak self] data, client in
-            guard let update = try? client.decoder.decode(Update.self, from: data) else { return }
+        let client = TdClientImpl()
+        client.run { [weak self] data in
+            let decoder = TDLibApi().decoder
+            guard let update = try? decoder.decode(Update.self, from: data) else { return }
             if case .updateAuthorizationState(let updateState) = update {
                 Task { @MainActor in await self?.handle(updateState.authorizationState) }
             }
@@ -54,6 +55,7 @@ final class TelegramSession {
                 let files = root.appendingPathComponent("files", isDirectory: true)
                 try FileManager.default.createDirectory(at: db, withIntermediateDirectories: true)
                 try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
+                var root = root
                 var backupValues = URLResourceValues()
                 backupValues.isExcludedFromBackup = true
                 try root.setResourceValues(backupValues)
@@ -141,10 +143,10 @@ final class TelegramSession {
 
         onStatus?("Locating the existing private TeleDrive channel…")
         var candidateIds = Set<Int64>()
-        if let found = try? await api.searchChatsOnServer(query: "TeleDrive", limit: 50, typeFilter: nil) {
+        if let found = try? await api.searchChatsOnServer(limit: 50, query: "TeleDrive", typeFilter: nil) {
             candidateIds.formUnion(found.chatIds)
         }
-        if let found = try? await api.searchChats(query: "TeleDrive", limit: 50) {
+        if let found = try? await api.searchChats(limit: 50, query: "TeleDrive", typeFilter: nil) {
             candidateIds.formUnion(found.chatIds)
         }
         for list in [ChatList.chatListMain, ChatList.chatListArchive] {
@@ -201,7 +203,7 @@ final class TelegramSession {
         }
 
         let remoteBackup = try await api.getRemoteFile(fileType: nil, remoteFileId: backupRemoteId)
-        let downloadedBackup = try await api.downloadFile(fileId: remoteBackup.id, priority: 32, offset: 0, limit: 0, synchronous: true)
+        let downloadedBackup = try await api.downloadFile(fileId: remoteBackup.id, limit: 0, offset: 0, priority: 32, synchronous: true)
         let backupPath = downloadedBackup.local.path
         guard !backupPath.isEmpty else { throw readerError("Telegram did not provide the small key-backup file.") }
         let backupData = try Data(contentsOf: URL(fileURLWithPath: backupPath))
@@ -301,7 +303,7 @@ final class TelegramSession {
             fileId = remote.id
             resolvedFileIds[remoteFileId] = fileId
         }
-        _ = try await api.downloadFile(fileId: fileId, priority: 32, offset: offset, limit: count, synchronous: false)
+        _ = try await api.downloadFile(fileId: fileId, limit: count, offset: offset, priority: 32, synchronous: false)
 
         for _ in 0..<120 {
             let current = try await api.getFile(fileId: fileId)
@@ -309,7 +311,7 @@ final class TelegramSession {
             let availableStart = local.downloadOffset
             let availableEnd = availableStart + local.downloadedPrefixSize
             if local.isDownloadingCompleted || (offset >= availableStart && offset + count <= availableEnd) {
-                let part = try await api.readFilePart(fileId: fileId, offset: offset, count: count)
+                let part = try await api.readFilePart(count: count, fileId: fileId, offset: offset)
                 guard Int64(part.data.count) == count else {
                     throw readerError("Telegram returned an incomplete encrypted byte range.")
                 }
