@@ -1,6 +1,29 @@
 import Foundation
 import TDLibKit
 
+private actor AsyncRangeLock {
+    private var isLocked = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func acquire() async {
+        if !isLocked {
+            isLocked = true
+            return
+        }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
+    }
+
+    func release() {
+        if waiters.isEmpty {
+            isLocked = false
+        } else {
+            waiters.removeFirst().resume()
+        }
+    }
+}
+
 @MainActor
 final class TelegramSession {
     var onStatus: ((String) -> Void)?
@@ -12,6 +35,7 @@ final class TelegramSession {
     private var pendingApiId = 0
     private var pendingApiHash = ""
     private var resolvedFileIds: [String: Int] = [:]
+    private var rangeLocks: [String: AsyncRangeLock] = [:]
 
     func start(apiId: Int, apiHash: String) {
         pendingApiId = apiId
@@ -247,6 +271,20 @@ final class TelegramSession {
     }
 
     func readRemoteRange(remoteFileId: String, offset: Int64, count: Int64) async throws -> Data {
+        let lock = rangeLocks[remoteFileId] ?? AsyncRangeLock()
+        rangeLocks[remoteFileId] = lock
+        await lock.acquire()
+        do {
+            let data = try await fetchRemoteRange(remoteFileId: remoteFileId, offset: offset, count: count)
+            await lock.release()
+            return data
+        } catch {
+            await lock.release()
+            throw error
+        }
+    }
+
+    private func fetchRemoteRange(remoteFileId: String, offset: Int64, count: Int64) async throws -> Data {
         guard let api else { throw readerError("Telegram is not connected.") }
         guard offset >= 0, count > 0, count <= 1_100_000 else {
             throw readerError("Invalid encrypted byte-range request.")
