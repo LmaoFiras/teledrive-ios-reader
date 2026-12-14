@@ -65,7 +65,9 @@ public enum TeleDriveCrypto {
         guard key.count == 32, blob.count > 28 else { throw TeleDriveFormatError.malformedData }
         do {
             let nonce = try AES.GCM.Nonce(data: blob.prefix(12))
-            let box = try AES.GCM.SealedBox(combined: nonce + blob.dropFirst(12))
+            var combined = Data(nonce)
+            combined.append(blob.dropFirst(12))
+            let box = try AES.GCM.SealedBox(combined: combined)
             return try AES.GCM.open(box, using: SymmetricKey(data: key))
         } catch { throw TeleDriveFormatError.authenticationFailed }
     }
