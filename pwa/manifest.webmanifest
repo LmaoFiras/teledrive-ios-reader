@@ -1,0 +1,9 @@
+{
+  "name": "TeleDrive Reader",
+  "short_name": "TeleDrive",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#101318",
+  "theme_color": "#101318",
+  "icons": []
+}
