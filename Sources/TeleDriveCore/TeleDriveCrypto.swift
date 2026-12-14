@@ -102,14 +102,14 @@ public enum TeleDriveCrypto {
 
     private static func pbkdf2SHA256(password: String, salt: Data, iterations: Int, keyLength: Int) throws -> Data {
         var output = Data(count: keyLength)
-        let passwordBytes = Array(password.utf8)
+        let passwordBytes = Array(password.utf8CString)
         let status = output.withUnsafeMutableBytes { out in
             salt.withUnsafeBytes { saltBytes in
                 passwordBytes.withUnsafeBufferPointer { pass in
                     CCKeyDerivationPBKDF(
                         CCPBKDFAlgorithm(kCCPBKDF2),
                         pass.baseAddress,
-                        passwordBytes.count,
+                        passwordBytes.count - 1,
                         saltBytes.bindMemory(to: UInt8.self).baseAddress!,
                         salt.count,
                         CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
