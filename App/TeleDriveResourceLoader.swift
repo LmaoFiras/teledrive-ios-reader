@@ -113,7 +113,7 @@ final class TeleDriveResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
             }
             let available = Int64(plaintext.count) - frameOffset
             let partRemaining = part.plaintextSize - withinPart
-            let take = min(end - cursor, available, partRemaining)
+            let take = min(end - cursor, min(available, partRemaining))
             guard take > 0 else { throw loaderError("The encrypted stream ended unexpectedly.") }
             output.append(plaintext.subdata(in: Int(frameOffset)..<Int(frameOffset + take)))
             cursor += take
