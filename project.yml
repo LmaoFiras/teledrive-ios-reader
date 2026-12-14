@@ -1,0 +1,30 @@
+name: TeleDriveReader
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+packages:
+  TDLibKit:
+    url: https://github.com/Swiftgram/TDLibKit
+    branch: main
+targets:
+  TeleDriveReader:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Sources/TeleDriveCore
+    dependencies:
+      - package: TDLibKit
+        product: TDLibKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.firas.teledrive-reader
+        PRODUCT_NAME: TeleDriveReader
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads: NO
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
