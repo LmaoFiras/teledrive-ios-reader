@@ -87,6 +87,7 @@ struct ReaderFilePart: Identifiable, Hashable {
     let index: Int
     let plaintextOffset: Int64
     let plaintextSize: Int64
+    let storedSize: Int64
     let remoteFileId: String
     var id: Int { index }
 }
