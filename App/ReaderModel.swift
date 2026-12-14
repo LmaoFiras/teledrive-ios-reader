@@ -23,6 +23,10 @@ final class ReaderModel: ObservableObject {
     }
 
     func connect() {
+        guard telegram == nil else {
+            status = "Telegram connection has already been started."
+            return
+        }
         guard let id = Int(apiId), id > 0, !apiHash.isEmpty else {
             status = "Enter a valid API ID and API hash."
             return
