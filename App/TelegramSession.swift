@@ -242,6 +242,37 @@ final class TelegramSession {
         return files
     }
 
+    func readRemoteRange(remoteFileId: String, offset: Int64, count: Int64) async throws -> Data {
+        guard let api else { throw readerError("Telegram is not connected.") }
+        guard offset >= 0, count > 0, count <= 1_100_000 else {
+            throw readerError("Invalid encrypted byte-range request.")
+        }
+        let remote = try await api.getRemoteFile(fileType: nil, remoteFileId: remoteFileId)
+        _ = try await api.downloadFile(
+            fileId: remote.id,
+            priority: 32,
+            offset: offset,
+            limit: count,
+            synchronous: false
+        )
+
+        for _ in 0..<120 {
+            let current = try await api.getFile(fileId: remote.id)
+            let local = current.local
+            let availableStart = local.downloadOffset
+            let availableEnd = availableStart + local.downloadedPrefixSize
+            if local.isDownloadingCompleted || (offset >= availableStart && offset + count <= availableEnd) {
+                let part = try await api.readFilePart(fileId: remote.id, offset: offset, count: count)
+                guard part.data.count == count else {
+                    throw readerError("Telegram returned an incomplete encrypted byte range.")
+                }
+                return part.data
+            }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        throw readerError("Timed out waiting for Telegram to buffer the encrypted byte range.")
+    }
+
     private func readerError(_ message: String) -> NSError {
         NSError(domain: "TeleDriveReader", code: 1001, userInfo: [NSLocalizedDescriptionKey: message])
     }
