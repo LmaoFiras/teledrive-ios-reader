@@ -1,0 +1,16 @@
+name: Hosted runner allocation probe
+
+on:
+  push:
+    branches: [pwa-reader-prototype]
+    paths:
+      - ".github/workflows/runner-probe.yml"
+
+permissions: {}
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm hosted runner allocation
+        run: echo "HOSTED_RUNNER_OK"
