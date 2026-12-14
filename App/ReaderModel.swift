@@ -8,6 +8,8 @@ final class ReaderModel: ObservableObject {
     @Published var phone = ""
     @Published var code = ""
     @Published var password = ""
+    @Published var emailAddress = ""
+    @Published var emailCode = ""
     @Published var passphrase = ""
     @Published var status = "Enter Telegram API credentials to begin."
     @Published var isReady = false
@@ -41,6 +43,14 @@ final class ReaderModel: ObservableObject {
 
     func submitPassword() {
         Task { await telegram?.submitPassword(password) }
+    }
+
+    func submitEmailAddress() {
+        Task { await telegram?.submitEmailAddress(emailAddress) }
+    }
+
+    func submitEmailCode() {
+        Task { await telegram?.submitEmailCode(emailCode) }
     }
 
     func scanArchive() {
