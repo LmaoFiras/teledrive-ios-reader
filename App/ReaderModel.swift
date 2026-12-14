@@ -47,12 +47,14 @@ final class ReaderModel: ObservableObject {
         Task {
             do {
                 files = try await telegram?.findTeleDriveVideos(passphrase: passphrase) ?? []
-                status = "Found \(files.count) encrypted video files. Playback is the next verification stage."
+                status = "Found \(files.count) encrypted video files."
             } catch {
                 status = "Archive scan failed: \(error.localizedDescription)"
             }
         }
     }
+
+    func sessionForPlayback() -> TelegramSession? { telegram }
 }
 
 struct ReaderFilePart: Identifiable, Hashable {
