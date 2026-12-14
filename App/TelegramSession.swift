@@ -89,9 +89,9 @@ final class TelegramSession {
                 onStatus?("Telegram connected. Ready to scan your private TeleDrive channel.")
                 onReady?()
             case .authorizationStateWaitEmailAddress:
-                onStatus?("Telegram requires an email address; this sign-in step is not yet supported.")
+                onStatus?("Enter the email address requested by Telegram.")
             case .authorizationStateWaitEmailCode:
-                onStatus?("Telegram requires an email code; this sign-in step is not yet supported.")
+                onStatus?("Enter the Telegram code sent to your email address.")
             case .authorizationStateWaitOtherDeviceConfirmation:
                 onStatus?("Telegram QR sign-in is not yet supported.")
             case .authorizationStateWaitRegistration:
@@ -121,6 +121,19 @@ final class TelegramSession {
     func submitPassword(_ password: String) async {
         do { try await api?.checkAuthenticationPassword(password: password) }
         catch { onStatus?("Password error: \(error.localizedDescription)") }
+    }
+
+    func submitEmailAddress(_ email: String) async {
+        do { try await api?.setAuthenticationEmailAddress(emailAddress: email) }
+        catch { onStatus?("Email sign-in error: \(error.localizedDescription)") }
+    }
+
+    func submitEmailCode(_ code: String) async {
+        let authentication = EmailAddressAuthentication.emailAddressAuthenticationCode(
+            EmailAddressAuthenticationCode(code: code)
+        )
+        do { try await api?.checkAuthenticationEmailCode(code: authentication) }
+        catch { onStatus?("Email code error: \(error.localizedDescription)") }
     }
 
     func findTeleDriveVideos(passphrase: String) async throws -> [ReaderFile] {
