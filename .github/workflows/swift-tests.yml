@@ -1,4 +1,7 @@
 name: iOS build and tests
+concurrency:
+  group: teledrive-ios-reader-ci
+  cancel-in-progress: true
 on:
   push:
     branches: [main, master]
