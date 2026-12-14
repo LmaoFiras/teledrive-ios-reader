@@ -25,6 +25,13 @@ struct ContentView: View {
                     Button("Submit code", action: model.submitCode)
                     SecureField("Two-step verification password", text: $model.password)
                     Button("Submit password", action: model.submitPassword)
+                    TextField("Email address (if Telegram requests it)", text: $model.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.emailAddress)
+                    Button("Submit email address", action: model.submitEmailAddress)
+                    TextField("Email verification code", text: $model.emailCode)
+                        .keyboardType(.numberPad)
+                    Button("Submit email code", action: model.submitEmailCode)
                 }
 
                 Section("Existing TeleDrive archive") {
