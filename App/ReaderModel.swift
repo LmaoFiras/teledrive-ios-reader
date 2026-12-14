@@ -17,9 +17,21 @@ final class ReaderModel: ObservableObject {
 
     private var telegram: TelegramSession?
 
+    init() {
+        apiId = ReaderKeychain.readString("telegram-api-id") ?? ""
+        apiHash = ReaderKeychain.readString("telegram-api-hash") ?? ""
+    }
+
     func connect() {
         guard let id = Int(apiId), id > 0, !apiHash.isEmpty else {
             status = "Enter a valid API ID and API hash."
+            return
+        }
+        do {
+            try ReaderKeychain.storeString(apiId, account: "telegram-api-id")
+            try ReaderKeychain.storeString(apiHash, account: "telegram-api-hash")
+        } catch {
+            status = "Could not store Telegram credentials securely in Keychain."
             return
         }
         let session = TelegramSession()
