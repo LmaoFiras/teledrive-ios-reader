@@ -109,8 +109,11 @@ final class TelegramSession {
             guard let chat = try? await api.getChat(chatId: chatId),
                   case .chatTypeSupergroup(let group) = chat.type,
                   group.isChannel else { continue }
+            guard chat.title == "TeleDrive" || chat.title.hasPrefix("TeleDrive ") else { continue }
             guard let fullInfo = try? await api.getSupergroupFullInfo(supergroupId: group.supergroupId),
-                  fullInfo.description.contains("#teledrive-storage") else { continue }
+                  fullInfo.description.contains("#teledrive-storage"),
+                  case .chatMemberStatusCreator = fullInfo.status,
+                  fullInfo.usernames?.activeUsernames.isEmpty ?? true else { continue }
             storageChatId = chatId
             break
         }
