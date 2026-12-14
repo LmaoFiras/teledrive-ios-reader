@@ -3,7 +3,7 @@ const CHUNK = 512 * 1024;
 
 function rangeBounds(header, size) {
   if (!header) return { start: 0, end: size - 1, status: 200 };
-  const match = /^bytes=(\\d*)-(\\d*)$/.exec(header.trim());
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
   if (!match) return null;
   let start = match[1] ? Number(match[1]) : NaN;
   let end = match[2] ? Number(match[2]) : NaN;
