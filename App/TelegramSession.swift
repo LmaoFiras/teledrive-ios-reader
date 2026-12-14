@@ -6,21 +6,13 @@ private actor AsyncRangeLock {
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
     func acquire() async {
-        if !isLocked {
-            isLocked = true
-            return
-        }
-        await withCheckedContinuation { continuation in
-            waiters.append(continuation)
-        }
+        if !isLocked { isLocked = true; return }
+        await withCheckedContinuation { waiters.append($0) }
     }
 
     func release() {
-        if waiters.isEmpty {
-            isLocked = false
-        } else {
-            waiters.removeFirst().resume()
-        }
+        if waiters.isEmpty { isLocked = false }
+        else { waiters.removeFirst().resume() }
     }
 }
 
@@ -159,12 +151,13 @@ final class TelegramSession {
         for chatId in candidateIds {
             guard let chat = try? await api.getChat(chatId: chatId),
                   case .chatTypeSupergroup(let group) = chat.type,
-                  group.isChannel else { continue }
-            guard chat.title == "TeleDrive" || chat.title.hasPrefix("TeleDrive ") else { continue }
-            guard let fullInfo = try? await api.getSupergroupFullInfo(supergroupId: group.supergroupId),
+                  group.isChannel,
+                  chat.title == "TeleDrive",
+                  let fullInfo = try? await api.getSupergroupFullInfo(supergroupId: group.supergroupId),
                   fullInfo.description.contains("#teledrive-storage"),
-                  case .chatMemberStatusCreator = fullInfo.status,
-                  fullInfo.usernames?.activeUsernames.isEmpty ?? true else { continue }
+                  let supergroup = try? await api.getSupergroup(supergroupId: group.supergroupId),
+                  case .chatMemberStatusCreator = supergroup.status,
+                  supergroup.usernames?.activeUsernames.isEmpty ?? true else { continue }
             storageChatId = chatId
             break
         }
@@ -177,13 +170,7 @@ final class TelegramSession {
         var seenMessageIds = Set<Int64>()
         var fromId: Int64 = 0
         for _ in 0..<100 {
-            let page = try await api.getChatHistory(
-                chatId: chatId,
-                fromMessageId: fromId,
-                limit: 100,
-                offset: 0,
-                onlyLocal: false
-            )
+            let page = try await api.getChatHistory(chatId: chatId, fromMessageId: fromId, limit: 100, offset: 0, onlyLocal: false)
             let batch = page.messages ?? []
             if batch.isEmpty { break }
             history.append(contentsOf: batch.filter { seenMessageIds.insert($0.id).inserted })
@@ -207,22 +194,14 @@ final class TelegramSession {
         }
 
         let remoteBackup = try await api.getRemoteFile(fileType: nil, remoteFileId: backupRemoteId)
-        let downloadedBackup = try await api.downloadFile(
-            fileId: remoteBackup.id,
-            priority: 32,
-            offset: 0,
-            limit: 0,
-            synchronous: true
-        )
+        let downloadedBackup = try await api.downloadFile(fileId: remoteBackup.id, priority: 32, offset: 0, limit: 0, synchronous: true)
         let backupPath = downloadedBackup.local.path
         guard !backupPath.isEmpty else { throw readerError("Telegram did not provide the small key-backup file.") }
         let backupData = try Data(contentsOf: URL(fileURLWithPath: backupPath))
         let restored = try await Task.detached(priority: .userInitiated) {
             try TeleDriveCrypto.decodeKeyBackup(backupData, passphrase: passphrase)
         }.value
-        guard restored.key.count == 32 else {
-            throw readerError("The recovered TeleDrive key has an unexpected length.")
-        }
+        guard restored.key.count == 32 else { throw readerError("The recovered TeleDrive key has an unexpected length.") }
         let ownDriveKey = restored.info.isOwnDriveKey ? restored.key : nil
         let sharedKey = restored.info.isOwnDriveKey ? nil : restored.key
 
@@ -250,26 +229,16 @@ final class TelegramSession {
             default:
                 continue
             }
-            guard !remoteId.isEmpty else { continue }
-            guard let manifest = try? TeleDriveManifestCodec.decode(
-                caption: caption,
-                sharedKey: sharedKey,
-                ownDriveKey: ownDriveKey
-            ) else { continue }
-
+            guard !remoteId.isEmpty,
+                  let manifest = try? TeleDriveManifestCodec.decode(caption: caption, sharedKey: sharedKey, ownDriveKey: ownDriveKey) else { continue }
             let isVideo = manifest.mimeType.lowercased().hasPrefix("video/") ||
                 fileName.lowercased().hasSuffix(".mp4") ||
                 fileName.lowercased().hasSuffix(".mov") ||
                 mimeType.lowercased().hasPrefix("video/")
             guard isVideo, manifest.encrypted else { continue }
             let partSize = manifest.partSize > 0 ? manifest.partSize : manifest.sizeBytes
-            let part = ReaderFilePart(
-                index: manifest.partIndex,
-                plaintextOffset: manifest.partOffset,
-                plaintextSize: partSize,
-                storedSize: storedSize,
-                remoteFileId: remoteId
-            )
+            let part = ReaderFilePart(index: manifest.partIndex, plaintextOffset: manifest.partOffset,
+                                      plaintextSize: partSize, storedSize: storedSize, remoteFileId: remoteId)
             if var existing = grouped[manifest.fileId] {
                 existing.1.append(part)
                 grouped[manifest.fileId] = existing
@@ -280,28 +249,18 @@ final class TelegramSession {
 
         let files = grouped.values.compactMap { manifest, parts -> ReaderFile? in
             let sorted = parts.sorted { $0.index < $1.index }
-            guard !sorted.isEmpty else { return nil }
             let expected = manifest.partCount > 0 ? manifest.partCount : 1
-            guard sorted.count == expected,
-                  sorted.map(\.index) == Array(0..<expected) else { return nil }
+            guard sorted.count == expected, sorted.map(\.index) == Array(0..<expected) else { return nil }
             var expectedOffset: Int64 = 0
             for part in sorted {
                 guard part.plaintextOffset == expectedOffset else { return nil }
                 expectedOffset += part.plaintextSize
             }
             guard expectedOffset == manifest.sizeBytes else { return nil }
-            return ReaderFile(
-                id: manifest.fileId,
-                messageId: 0,
-                remoteFileId: sorted[0].remoteFileId,
-                name: manifest.name,
-                size: manifest.sizeBytes,
-                encrypted: manifest.encrypted,
-                parts: sorted,
-                contentKey: restored.key
-            )
-        }
-        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            return ReaderFile(id: manifest.fileId, messageId: 0, remoteFileId: sorted[0].remoteFileId,
+                              name: manifest.name, size: manifest.sizeBytes, encrypted: manifest.encrypted,
+                              parts: sorted, contentKey: restored.key)
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 
         guard !files.isEmpty else {
             throw readerError("The channel was verified and the key restored, but no complete video manifests were found.")
@@ -329,20 +288,13 @@ final class TelegramSession {
             throw readerError("Invalid encrypted byte-range request.")
         }
         let fileId: Int
-        if let cached = resolvedFileIds[remoteFileId] {
-            fileId = cached
-        } else {
+        if let cached = resolvedFileIds[remoteFileId] { fileId = cached }
+        else {
             let remote = try await api.getRemoteFile(fileType: nil, remoteFileId: remoteFileId)
             fileId = remote.id
             resolvedFileIds[remoteFileId] = fileId
         }
-        _ = try await api.downloadFile(
-            fileId: fileId,
-            priority: 32,
-            offset: offset,
-            limit: count,
-            synchronous: false
-        )
+        _ = try await api.downloadFile(fileId: fileId, priority: 32, offset: offset, limit: count, synchronous: false)
 
         for _ in 0..<120 {
             let current = try await api.getFile(fileId: fileId)
