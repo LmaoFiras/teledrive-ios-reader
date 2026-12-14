@@ -7,10 +7,13 @@ on:
   workflow_dispatch:
 jobs:
   core-tests:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Run core unit tests
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2"
+      - name: Run cross-platform core unit tests
         run: swift test
   ios-app:
     runs-on: macos-15
@@ -24,3 +27,16 @@ jobs:
         run: xcodebuild -resolvePackageDependencies -project TeleDriveReader.xcodeproj -scheme TeleDriveReader
       - name: Build iOS Simulator app
         run: xcodebuild -project TeleDriveReader.xcodeproj -scheme TeleDriveReader -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Build iPhone app
+        run: xcodebuild -project TeleDriveReader.xcodeproj -scheme TeleDriveReader -sdk iphoneos -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned IPA for local signing
+        run: |
+          mkdir -p ipa/Payload
+          cp -R build/Build/Products/Release-iphoneos/TeleDriveReader.app ipa/Payload/
+          cd ipa
+          zip -r ../TeleDriveReader-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TeleDriveReader-unsigned-ipa
+          path: TeleDriveReader-unsigned.ipa
+          retention-days: 7
