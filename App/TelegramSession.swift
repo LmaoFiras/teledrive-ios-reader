@@ -263,7 +263,7 @@ final class TelegramSession {
             let availableEnd = availableStart + local.downloadedPrefixSize
             if local.isDownloadingCompleted || (offset >= availableStart && offset + count <= availableEnd) {
                 let part = try await api.readFilePart(fileId: remote.id, offset: offset, count: count)
-                guard part.data.count == count else {
+                guard Int64(part.data.count) == count else {
                     throw readerError("Telegram returned an incomplete encrypted byte range.")
                 }
                 return part.data
