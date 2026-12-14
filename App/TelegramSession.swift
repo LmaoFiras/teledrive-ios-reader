@@ -255,7 +255,7 @@ final class TelegramSession {
                 fileName.lowercased().hasSuffix(".mp4") ||
                 fileName.lowercased().hasSuffix(".mov") ||
                 mimeType.lowercased().hasPrefix("video/")
-            guard isVideo else { continue }
+            guard isVideo, manifest.encrypted else { continue }
             let partSize = manifest.partSize > 0 ? manifest.partSize : manifest.sizeBytes
             let part = ReaderFilePart(
                 index: manifest.partIndex,
