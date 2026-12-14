@@ -1,30 +1,31 @@
 import { Api, type TelegramClient } from "teleproto";
-import { decodeKeyBackup, decodeManifest, type Manifest } from "./crypto";
+import { FileDownloader } from "teleproto/client/files/FileDownloader";
+import { decodeKeyBackup, decodeManifest, decryptFrame, encryptedFrameOffset, streamSalt, TELEDRIVE_CHUNK_SIZE, type Manifest } from "./crypto";
 
+export interface ArchivePart {
+  index: number;
+  plaintextOffset: number;
+  plaintextSize: number;
+  storedSize: number;
+  messageId: number;
+  document: Api.Document;
+}
 export interface ArchiveVideo {
   id: string;
   name: string;
   mimeType: string;
   size: number;
   partCount: number;
+  parts: ArchivePart[];
 }
-interface StoredPart {
-  index: number;
-  plaintextOffset: number;
-  plaintextSize: number;
-  storedSize: number;
-  document: Api.Document;
-}
-interface Group {
-  manifest: Manifest;
-  parts: StoredPart[];
-}
+interface Group { manifest: Manifest; parts: ArchivePart[]; }
 export interface ArchiveScanResult {
   videos: ArchiveVideo[];
   contentKey: Uint8Array;
   ownDriveKey?: Uint8Array;
   sharedKey?: Uint8Array;
   channelTitle: string;
+  channel: Api.Channel;
 }
 
 function asNumber(value: {toJSNumber?: () => number} | number | undefined): number {
@@ -39,6 +40,14 @@ function getDocument(message: Api.Message): Api.Document | undefined {
 function filename(document: Api.Document): string {
   const attribute = document.attributes.find(a => a instanceof Api.DocumentAttributeFilename);
   return attribute instanceof Api.DocumentAttributeFilename ? attribute.fileName : "unnamed";
+}
+function inputLocation(document: Api.Document): Api.InputDocumentFileLocation {
+  return new Api.InputDocumentFileLocation({
+    id: document.id,
+    accessHash: document.accessHash,
+    fileReference: document.fileReference,
+    thumbSize: ""
+  });
 }
 
 export async function scanTeleDriveArchive(client: TelegramClient, passphrase: string): Promise<ArchiveScanResult> {
@@ -59,7 +68,7 @@ export async function scanTeleDriveArchive(client: TelegramClient, passphrase: s
         break;
       }
     } catch {
-      // A candidate channel that cannot be fully verified is ignored.
+      // Ignore candidates that cannot be fully verified.
     }
   }
   if (!storageChannel) throw new Error("No private TeleDrive channel matching the official storage marker was found. Nothing was changed.");
@@ -80,22 +89,19 @@ export async function scanTeleDriveArchive(client: TelegramClient, passphrase: s
     const document = getDocument(message);
     if (!document) continue;
     let manifest: Manifest;
-    try {
-      manifest = await decodeManifest(message.message, sharedKey, ownDriveKey);
-    } catch {
-      continue;
-    }
+    try { manifest = await decodeManifest(message.message, sharedKey, ownDriveKey); }
+    catch { continue; }
     const name = filename(document);
     const mime = manifest.m ?? document.mimeType;
     const isVideo = mime.toLowerCase().startsWith("video/") || /\.(mp4|mov|m4v|webm)$/i.test(name);
     if (!isVideo || manifest.e !== true) continue;
     const partCount = manifest.pc && manifest.pc > 0 ? manifest.pc : 1;
-    const partSize = manifest.ps && manifest.ps > 0 ? manifest.ps : (manifest.s ?? 0);
-    const part: StoredPart = {
+    const part: ArchivePart = {
       index: manifest.pi ?? 0,
       plaintextOffset: manifest.po ?? 0,
-      plaintextSize: partSize,
+      plaintextSize: manifest.ps && manifest.ps > 0 ? manifest.ps : (manifest.s ?? 0),
       storedSize: asNumber(document.size),
+      messageId: message.id,
       document
     };
     const group = grouped.get(manifest.id) ?? { manifest: { ...manifest, pc: partCount }, parts: [] };
@@ -116,13 +122,90 @@ export async function scanTeleDriveArchive(client: TelegramClient, passphrase: s
     }
     if (!complete || nextOffset !== (group.manifest.s ?? 0)) continue;
     videos.push({
-      id,
-      name: group.manifest.n,
-      mimeType: group.manifest.m ?? "video/mp4",
-      size: group.manifest.s ?? 0,
-      partCount: expectedCount
+      id, name: group.manifest.n, mimeType: group.manifest.m ?? "video/mp4",
+      size: group.manifest.s ?? 0, partCount: expectedCount, parts
     });
   }
   videos.sort((a, b) => a.name.localeCompare(b.name));
-  return { videos, contentKey: restored.key, ownDriveKey, sharedKey, channelTitle: storageChannel.title };
+  return { videos, contentKey: restored.key, ownDriveKey, sharedKey, channelTitle: storageChannel.title, channel: storageChannel };
+}
+
+/** Fetches only the requested encrypted range. FileDownloader handles Telegram DC migration and CDN redirects. */
+export async function readEncryptedRange(
+  client: TelegramClient, channel: Api.Channel, part: ArchivePart, offset: number, count: number
+): Promise<Uint8Array> {
+  if (offset < 0 || count <= 0 || count > 1_100_000 || offset + count > part.storedSize) {
+    throw new Error("Invalid encrypted Telegram byte range.");
+  }
+  const chunkSize = count >= 512 * 1024 ? 512 * 1024 : 64 * 1024;
+  const received = new Map<number, Uint8Array>();
+  const downloader = new FileDownloader(client._files, {
+    location: inputLocation(part.document),
+    dcId: part.document.dcId,
+    kind: "download",
+    size: part.storedSize,
+    partSize: chunkSize,
+    offset,
+    limit: count,
+    precise: true,
+    cdn: true,
+    priority: 32,
+    sink: {
+      write: (position, data) => { received.set(position, new Uint8Array(data)); }
+    },
+    refreshLocation: async () => {
+      const [fresh] = await client.getMessages(channel, { ids: part.messageId });
+      if (!fresh || !(fresh instanceof Api.Message)) return undefined;
+      const doc = getDocument(fresh);
+      if (!doc || !doc.id.eq(part.document.id)) return undefined;
+      return inputLocation(doc);
+    }
+  });
+  await downloader.run();
+  const result = new Uint8Array(count);
+  for (const [position, data] of received) {
+    const from = Math.max(position, offset);
+    const to = Math.min(position + data.length, offset + count);
+    if (to > from) result.set(data.subarray(from - position, to - position), from - offset);
+  }
+  return result;
+}
+
+export async function readPlainRange(
+  client: TelegramClient, archive: ArchiveScanResult, video: ArchiveVideo, offset: number, count: number
+): Promise<Uint8Array> {
+  if (offset < 0 || count < 0 || offset + count > video.size || count > 1_100_000) {
+    throw new Error("Invalid plaintext video range.");
+  }
+  const output = new Uint8Array(count);
+  let cursor = offset;
+  let written = 0;
+  const salts = new Map<number, Uint8Array>();
+  while (cursor < offset + count) {
+    const part = video.parts.find(p => cursor >= p.plaintextOffset && cursor < p.plaintextOffset + p.plaintextSize);
+    if (!part) throw new Error("A required TeleDrive video part is missing.");
+    const withinPart = cursor - part.plaintextOffset;
+    const frameIndex = Math.floor(withinPart / TELEDRIVE_CHUNK_SIZE);
+    const framePlainStart = frameIndex * TELEDRIVE_CHUNK_SIZE;
+    const frameOffset = withinPart - framePlainStart;
+    let salt = salts.get(part.index);
+    if (!salt) {
+      const header = await readEncryptedRange(client, archive.channel, part, 0, 13);
+      salt = streamSalt(header);
+      salts.set(part.index, salt);
+    }
+    const encryptedOffset = encryptedFrameOffset(frameIndex);
+    const markerBytes = await readEncryptedRange(client, archive.channel, part, encryptedOffset, 4);
+    const marker = new DataView(markerBytes.buffer, markerBytes.byteOffset, 4).getUint32(0, false);
+    const sealedLength = marker & 0x7fffffff;
+    if (sealedLength < 16 || sealedLength > TELEDRIVE_CHUNK_SIZE + 16) throw new Error("Invalid encrypted frame marker.");
+    const frame = await readEncryptedRange(client, archive.channel, part, encryptedOffset, 4 + sealedLength);
+    const plaintext = await decryptFrame(archive.contentKey, salt, frameIndex, frame);
+    if (frameOffset >= plaintext.length) throw new Error("Encrypted frame is shorter than the requested video offset.");
+    const available = Math.min(plaintext.length - frameOffset, part.plaintextSize - withinPart, offset + count - cursor);
+    output.set(plaintext.subarray(frameOffset, frameOffset + available), written);
+    cursor += available;
+    written += available;
+  }
+  return output;
 }
