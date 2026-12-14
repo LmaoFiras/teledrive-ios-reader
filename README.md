@@ -1,34 +1,47 @@
 # TeleDrive iOS Reader
 
-An iOS reader for an existing TeleDrive archive. The goal is to read encrypted Telegram files without creating plaintext video files on disk.
+An experimental native iOS reader for an existing TeleDrive archive. It is designed to fetch only encrypted Telegram byte ranges, authenticate/decrypt TeleDrive frames in memory, and hand plaintext bytes to AVPlayer without writing plaintext video files.
 
-## Status
+## Current implementation
 
-Early implementation. This repository currently contains the format/crypto compatibility layer only. It is NOT yet a usable Telegram client. Telegram authentication, manifest discovery, multipart mapping, and real-device playback still need implementation and testing.
+- SwiftUI iOS app shell and Telegram sign-in via TDLibKit.
+- TDLib local database encryption key stored in iOS Keychain.
+- Strict channel discovery: channel title must be TeleDrive, its description must contain #teledrive-storage, it must be a channel, the current account must be its creator, and it must have no public usernames.
+- TD KB v1/v2 passphrase key-backup decoder using the iteration count stored in the backup.
+- TeleDrive TDE1 AES-256-GCM frame decryption and manifest caption decoding.
+- Multipart manifest grouping and on-demand Telegram byte-range retrieval.
+- AVFoundation resource loader intended to decrypt only requested frames in memory.
 
-## Compatibility target
+## Not yet verified
 
-Based on upstream TeleDrive source: TDE1 independently authenticated AES-256-GCM media frames; TDKB passphrase key-backup container (legacy v1 and scoped v2); td1:, tde1:, and tdk1: caption prefixes; PBKDF2-HMAC-SHA256 key derivation.
+This is not yet a release-ready or validated app. A successful iOS simulator build, test results against a real TeleDrive-generated fixture, Telegram account sign-in, real archive scan, and physical-iPhone playback/seek test are still required. Do not rely on this reader for the only copy of important data.
 
-Upstream: https://github.com/Mahmud0808/TeleDrive and https://github.com/tdlib/td
+## Privacy model
 
-## Privacy requirements
+- The passphrase is entered locally and is not sent to this repository or any custom server.
+- The Telegram session connects directly to Telegram through TDLib.
+- The app requests encrypted TeleDrive media ranges and decrypts frames locally.
+- The app code does not create a plaintext video file. AVPlayer receives decrypted bytes in memory; the operating system's internal media buffering is outside this app's direct control.
+- TDLib stores its own database and encrypted media cache locally. The TDLib database encryption key is kept in iOS Keychain.
 
-- Passphrase is entered only in the app and stored only in iOS Keychain if the user opts in.
-- Never send the passphrase, derived key, or decrypted media to a server.
-- Telegram receives only TeleDrive's already-encrypted payloads and ordinary Telegram protocol metadata.
-- Playback must request encrypted byte ranges and decrypt authenticated frames in memory.
-- Do not export or cache plaintext media files.
-- Treat TDLib local database/cache as sensitive even though media payloads remain encrypted.
+## User-provided Telegram credentials
+
+The app requires a Telegram API ID and API hash from https://my.telegram.org, plus the account's normal Telegram login code and optional two-step password. These credentials are entered in the app, not in GitHub or ChatGPT.
 
 ## Build
 
-Open the package in Xcode on macOS, or run swift test on a recent macOS Swift toolchain.
+On macOS with Xcode and XcodeGen installed:
 
-## Next milestones
+```sh
+xcodegen generate
+xcodebuild -project TeleDriveReader.xcodeproj -scheme TeleDriveReader -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+swift test
+```
 
-1. Verify crypto against real TeleDrive-generated fixtures.
-2. Implement Telegram TDLib access and private-channel discovery.
-3. Decode/group manifests and parts, restore the correct drive key, and resolve Telegram file IDs.
-4. Implement an AVFoundation resource loader that fetches encrypted ranges and decrypts frames in memory.
-5. Test seek, backgrounding, interrupted network, and memory/cache behavior on device.
+The GitHub Actions workflow attempts the same build and core tests on macOS runners.
+
+## Upstream references
+
+- https://github.com/Mahmud0808/TeleDrive
+- https://github.com/tdlib/td
+- https://github.com/Swiftgram/TDLibKit
