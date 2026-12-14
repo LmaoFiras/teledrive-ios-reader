@@ -227,17 +227,20 @@ final class TelegramSession {
             let remoteId: String
             let fileName: String
             let mimeType: String
+            let storedSize: Int64
             switch message.content {
             case .messageDocument(let value):
                 caption = value.caption.text
                 remoteId = value.document.document.remote.id
                 fileName = value.document.fileName
                 mimeType = value.document.mimeType
+                storedSize = value.document.document.size
             case .messageVideo(let value):
                 caption = value.caption.text
                 remoteId = value.video.video.remote.id
                 fileName = value.video.fileName
                 mimeType = value.video.mimeType
+                storedSize = value.video.video.size
             default:
                 continue
             }
@@ -258,6 +261,7 @@ final class TelegramSession {
                 index: manifest.partIndex,
                 plaintextOffset: manifest.partOffset,
                 plaintextSize: partSize,
+                storedSize: storedSize,
                 remoteFileId: remoteId
             )
             if var existing = grouped[manifest.fileId] {
