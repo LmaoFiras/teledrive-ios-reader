@@ -47,12 +47,20 @@ final class ReaderModel: ObservableObject {
         Task {
             do {
                 files = try await telegram?.findTeleDriveVideos(passphrase: passphrase) ?? []
-                status = "Found \(files.count) video files."
+                status = "Found \(files.count) encrypted video files. Playback is the next verification stage."
             } catch {
                 status = "Archive scan failed: \(error.localizedDescription)"
             }
         }
     }
+}
+
+struct ReaderFilePart: Identifiable, Hashable {
+    let index: Int
+    let plaintextOffset: Int64
+    let plaintextSize: Int64
+    let remoteFileId: String
+    var id: Int { index }
 }
 
 struct ReaderFile: Identifiable, Hashable {
@@ -62,4 +70,6 @@ struct ReaderFile: Identifiable, Hashable {
     let name: String
     let size: Int64
     let encrypted: Bool
+    let parts: [ReaderFilePart]
+    let contentKey: Data
 }
