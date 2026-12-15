@@ -76,9 +76,9 @@ async function streamResponse(event, videoId) {
     "Content-Type": meta.mimeType || "video/mp4",
     "Content-Length": String(length),
     "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
-    "Content-Disposition": "attachment; filename=\"video\" "
+    "X-Content-Type-Options": "nosniff"
   });
+  if (new URL(event.request.url).searchParams.get("download") === "1") headers.set("Content-Disposition", "attachment; filename=\"teledrive-video\"");
   if (bounds.status === 206) headers.set("Content-Range", `bytes ${bounds.start}-${bounds.end}/${size}`);
   return new Response(body, { status: bounds.status, headers });
 }
