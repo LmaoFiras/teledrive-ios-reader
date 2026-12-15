@@ -53,23 +53,51 @@ async function streamResponse(event, videoId) {
   if (!bounds) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
   const length = bounds.end - bounds.start + 1;
   let cursor = bounds.start;
+  let nextToSchedule = bounds.start;
+  const pending = new Map();
+  const scheduleAhead = () => {
+    while (pending.size < PREFETCH_CHUNKS && nextToSchedule <= bounds.end) {
+      const offset = nextToSchedule;
+      const count = Math.min(CHUNK, bounds.end - offset + 1);
+      const request = askPage(event, { type: "td-range", videoId, offset, count }).then(response => {
+        const bytes = new Uint8Array(response.bytes);
+        if (bytes.length !== count) throw new Error("The decrypted range was incomplete.");
+        return bytes;
+      });
+      // A later prefetch may fail before pull() reaches it; keep that rejection
+      // attached until its turn is consumed, avoiding an unhandled rejection.
+      void request.catch(() => {});
+      pending.set(offset, request);
+      nextToSchedule += count;
+    }
+  };
   const body = new ReadableStream({
+    start() {
+      // ReadableStream serializes pull() calls. highWaterMark alone therefore
+      // does not make range requests concurrent; explicitly launch them here.
+      scheduleAhead();
+    },
     async pull(controller) {
       try {
         if (cursor > bounds.end) {
           controller.close();
           return;
         }
-        const count = Math.min(CHUNK, bounds.end - cursor + 1);
-        const response = await askPage(event, { type: "td-range", videoId, offset: cursor, count });
-        const bytes = new Uint8Array(response.bytes);
-        if (bytes.length !== count) throw new Error("The decrypted range was incomplete.");
+        const request = pending.get(cursor);
+        if (!request) throw new Error("The next decrypted range was not scheduled.");
+        const bytes = await request;
+        pending.delete(cursor);
         controller.enqueue(bytes);
         cursor += bytes.length;
         if (cursor > bounds.end) controller.close();
+        else scheduleAhead();
       } catch (error) {
+        pending.clear();
         controller.error(error);
       }
+    },
+    cancel() {
+      pending.clear();
     }
   }, { highWaterMark: PREFETCH_CHUNKS });
   const headers = new Headers({
