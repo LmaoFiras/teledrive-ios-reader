@@ -1,5 +1,6 @@
 const STREAM_PREFIX = new URL("__tdstream/", self.registration.scope).pathname;
-const CHUNK = 1024 * 1024;\nconst PREFETCH_CHUNKS = 3;
+const CHUNK = 1024 * 1024;
+const PREFETCH_CHUNKS = 3;\nconst PREFETCH_CHUNKS = 3;
 
 function rangeBounds(header, size) {
   if (!header) return { start: 0, end: size - 1, status: 200 };
@@ -70,7 +71,7 @@ async function streamResponse(event, videoId) {
         controller.error(error);
       }
     }
-  });
+  }, { highWaterMark: PREFETCH_CHUNKS });
   const headers = new Headers({
     "Accept-Ranges": "bytes",
     "Content-Type": meta.mimeType || "video/mp4",
