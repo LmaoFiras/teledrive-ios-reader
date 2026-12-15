@@ -39,8 +39,8 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: pwa/dist
-          name: teledrive-pages
+          name: teledrive-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - id: deployment
         uses: actions/deploy-pages@v4
         with:
-          artifact_name: teledrive-pages
+          artifact_name: teledrive-pages-${{ github.run_id }}-${{ github.run_attempt }}
