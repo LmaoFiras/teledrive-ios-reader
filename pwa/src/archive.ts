@@ -150,8 +150,9 @@ export async function readEncryptedRange(
   }
 
   // Telegram precise downloads are limited to one 1 MiB fragment per request.
-  // Let one FileDownloader schedule its 64 KiB sub-parts instead of creating
-  // a separate downloader (and transfer setup) for every 64 KiB block.
+  // Use the largest Telegram/teleproto-supported part size (512 KiB).
+  // The previous 64 KiB setting required 16 scheduled parts per 1 MiB
+  // encrypted fragment; 512 KiB needs only two.
   const FRAGMENT = 1024 * 1024;
   const requestedEnd = offset + count;
   const result = new Uint8Array(count);
@@ -170,7 +171,7 @@ export async function readEncryptedRange(
     const needed = Math.min(requestedEnd, fragmentEnd) - fragmentOffset;
     const limit = validLimits.find(value => value >= needed);
     if (!limit) throw new Error("Requested encrypted range exceeds a Telegram fragment.");
-    const partSize = Math.min(64 * 1024, limit);
+    const partSize = Math.min(512 * 1024, limit);
     const downloader = new FileDownloader(client._files, {
       location: inputLocation(part.document),
       dcId: part.document.dcId,
