@@ -149,23 +149,27 @@ export async function readEncryptedRange(
     throw new Error("Invalid encrypted Telegram byte range.");
   }
 
-  const BLOCK = 1024 * 1024;
+  // Telegram precise downloads are limited to one 1 MiB fragment per request.
+  // Let one FileDownloader schedule its 64 KiB sub-parts instead of creating
+  // a separate downloader (and transfer setup) for every 64 KiB block.
+  const FRAGMENT = 1024 * 1024;
+  const PART_SIZE = 64 * 1024;
   const requestedEnd = offset + count;
   const result = new Uint8Array(count);
   const covered = new Uint8Array(count);
   let coveredBytes = 0;
 
-  for (let blockOffset = Math.floor(offset / BLOCK) * BLOCK;
-       blockOffset < requestedEnd;
-       blockOffset += BLOCK) {
+  for (let fragmentOffset = Math.floor(offset / FRAGMENT) * FRAGMENT;
+       fragmentOffset < requestedEnd;
+       fragmentOffset += FRAGMENT) {
     const downloader = new FileDownloader(client._files, {
       location: inputLocation(part.document),
       dcId: part.document.dcId,
       kind: "download",
       size: part.storedSize,
-      partSize: BLOCK,
-      offset: blockOffset,
-      limit: BLOCK,
+      partSize: PART_SIZE,
+      offset: fragmentOffset,
+      limit: FRAGMENT,
       precise: true,
       cdn: true,
       priority: 32,
