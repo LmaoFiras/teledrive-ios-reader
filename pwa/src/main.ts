@@ -173,7 +173,7 @@ scanForm.addEventListener("submit", async event => {
       const download = document.createElement("a");
       download.className = "play-button";
       download.textContent = "Download";
-      download.href = new URL("__tdstream/" + encodeURIComponent(video.id), document.baseURI).href;
+      download.href = new URL("__tdstream/" + encodeURIComponent(video.id) + "?download=1", document.baseURI).href;
       download.download = video.name;
       download.addEventListener("click", () => { scanStatus.textContent = "Starting decrypted download: " + video.name + ". Keep this page open until it finishes."; });
       play.addEventListener("click", async () => {
