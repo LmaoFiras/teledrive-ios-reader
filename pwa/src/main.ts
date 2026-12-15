@@ -240,7 +240,7 @@ scanForm.addEventListener("submit", async event => {
           if (probe.status !== 206 || probeBytes.byteLength !== 1) {
             throw new Error(`Unexpected stream probe response: HTTP ${probe.status}, ${probeBytes.byteLength} byte(s), Content-Type ${probe.headers.get("Content-Type") || "missing"}.`);
           }
-          lastStreamMeta = `preflight passed; ${probe.headers.get("Content-Type") || "no MIME"}; 1 byte returned`;
+          lastStreamMeta = `${lastStreamMeta}; preflight passed; ${probe.headers.get("Content-Type") || "no MIME"}; 1 byte returned`;
         } catch (error) {
           scanStatus.textContent = `Stream preflight failed: ${error instanceof Error ? error.message : String(error)}`;
           return;
