@@ -41,7 +41,7 @@ let archive: ArchiveScanResult | undefined;
 let pendingResolve: ((value: string) => void) | undefined;
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-  void navigator.serviceWorker.register(new URL("sw.js?v=2026-12-15-r5", document.baseURI), { scope: new URL("./", document.baseURI).pathname, updateViaCache: "none" })
+  void navigator.serviceWorker.register(new URL("sw.js?v=2026-12-15-r6", document.baseURI), { scope: new URL("./", document.baseURI).pathname, updateViaCache: "none" })
     .then(registration => registration.update())
     .catch(error => { scanStatus.textContent = `Safari streaming worker could not be registered: ${String(error)}`; });
 }
@@ -121,7 +121,7 @@ connectForm.addEventListener("submit", async event => {
   connectButton.disabled = true;
   status.textContent = "Opening a direct Telegram connection…";
   try {
-    client = new TelegramClient(new MemorySession(), apiId, apiHash, { connectionRetries: 3 });
+    client = new TelegramClient(new MemorySession(), apiId, apiHash, {\n      connectionRetries: 3,\n      maxConcurrentDownloads: 4,\n      downloadPool: {\n        partSize: 512 * 1024,\n        sessions: 4,\n        download: { inFlight: 8, partSize: 512 * 1024 }\n      }\n    });
     await client.start({
       phoneNumber: () => ask("Enter your Telegram phone number with country code.", "Phone number"),
       phoneCode: () => ask("Enter the login code Telegram sends you.", "Login code"),
