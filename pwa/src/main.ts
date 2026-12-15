@@ -121,7 +121,15 @@ connectForm.addEventListener("submit", async event => {
   connectButton.disabled = true;
   status.textContent = "Opening a direct Telegram connection…";
   try {
-    client = new TelegramClient(new MemorySession(), apiId, apiHash, {\n      connectionRetries: 3,\n      maxConcurrentDownloads: 4,\n      downloadPool: {\n        partSize: 512 * 1024,\n        sessions: 4,\n        download: { inFlight: 8, partSize: 512 * 1024 }\n      }\n    });
+    client = new TelegramClient(new MemorySession(), apiId, apiHash, {
+      connectionRetries: 3,
+      maxConcurrentDownloads: 4,
+      downloadPool: {
+        partSize: 512 * 1024,
+        sessions: 4,
+        download: { inFlight: 8, partSize: 512 * 1024 }
+      }
+    });
     await client.start({
       phoneNumber: () => ask("Enter your Telegram phone number with country code.", "Phone number"),
       phoneCode: () => ask("Enter the login code Telegram sends you.", "Login code"),
