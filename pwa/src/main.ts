@@ -20,6 +20,35 @@ const playerArea = $("player-area");
 const player = $("video-player") as HTMLVideoElement;
 
 let lastStreamMeta = "not received";
+async function inspectMp4(readRange: (offset: number, count: number) => Promise<Uint8Array>, totalSize: number): Promise<string> {
+  const view32 = (bytes: Uint8Array, offset: number) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(offset, false);
+  const readU64 = (bytes: Uint8Array, offset: number) => {
+    const value = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getBigUint64(offset, false);
+    if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('MP4 box size exceeds safe integer range.');
+    return Number(value);
+  };
+  const boxes: Array<{type:string; offset:number; size:number; header:number}> = [];
+  let offset = 0;
+  while (offset + 8 <= totalSize && boxes.length < 256) {
+    const header = await readRange(offset, 8);
+    let size = view32(header, 0);
+    const type = String.fromCharCode(...header.subarray(4, 8));
+    let headerSize = 8;
+    if (size === 1) { const extended = await readRange(offset, 16); size = readU64(extended, 8); headerSize = 16; }
+    else if (size === 0) size = totalSize - offset;
+    if (size < headerSize || offset + size > totalSize) throw new Error('Invalid MP4 box ' + type + ' at byte ' + offset + ' (size ' + size + ').');
+    boxes.push({type, offset, size, header:headerSize});
+    offset += size;
+  }
+  const moov = boxes.find(box => box.type === 'moov');
+  if (!moov) return 'MP4 boxes: ' + boxes.map(b => b.type).join(', ') + '; moov not found in top-level scan.';
+  if (moov.size > 8 * 1024 * 1024) return 'MP4 boxes: ' + boxes.map(b => b.type).join(', ') + '; moov is unusually large (' + moov.size + ' bytes).';
+  const payload = new Uint8Array(moov.size);
+  for (let done = 0; done < moov.size; done += 1024 * 1024) { const count = Math.min(1024 * 1024, moov.size - done); payload.set(await readRange(moov.offset + done, count), done); }
+  const known = ['avc1','avc3','hvc1','hev1','mp4v','vp09','av01','mp4a','ac-3','ec-3','Opus','alac','avcC','hvcC','av1C','esds','vpcC'];
+  const found = known.filter(code => { const needle = [...code].map(c => c.charCodeAt(0)); outer: for (let i=0;i<=payload.length-needle.length;i++) { for(let j=0;j<needle.length;j++) if(payload[i+j]!==needle[j]) continue outer; return true; } return false; });
+  return 'MP4 boxes: ' + boxes.map(b => b.type + '@' + b.offset + ':' + b.size).join(', ') + '; moov=' + moov.size + ' bytes; codec/sample-entry markers: ' + (found.join(', ') || 'none recognized') + '.';
+}
 player.addEventListener("loadedmetadata", () => {
   const duration = Number.isFinite(player.duration) ? Math.round(player.duration) : 0;
   scanStatus.textContent = duration > 0
@@ -75,7 +104,9 @@ navigator.serviceWorker?.addEventListener("message", async event => {
       } else {
         throw new Error("Decrypted bytes do not have a recognized browser-playable video signature (first bytes: " + hex + "; manifest MIME: " + (video.mimeType || "missing") + "). The stream may use an unsupported container or the TeleDrive decryption layout may be incorrect.");
       }
-      lastStreamMeta = `container=${mimeType}, size=${video.size}, header=${hex}`;
+      let containerDiagnostic = "";
+      if (mimeType === "video/mp4") containerDiagnostic = await inspectMp4((offset, count) => readPlainRange(client!, archive!, video, offset, count), video.size);
+      lastStreamMeta = `container=${mimeType}, size=${video.size}, header=${hex}. ${containerDiagnostic}`;
       port.postMessage({ size: video.size, mimeType });
     } catch (error) {
       port.postMessage({ error: error instanceof Error ? error.message : String(error) });
