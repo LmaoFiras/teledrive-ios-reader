@@ -19,6 +19,21 @@ const videoList = $("video-list");
 const playerArea = $("player-area");
 const player = $("video-player") as HTMLVideoElement;
 
+player.addEventListener("loadedmetadata", () => {
+  const duration = Number.isFinite(player.duration) ? Math.round(player.duration) : 0;
+  scanStatus.textContent = duration > 0
+    ? `Video metadata loaded · ${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, "0")} duration.`
+    : "Video metadata loaded, but the browser did not report a duration.";
+});
+player.addEventListener("error", () => {
+  const code = player.error?.code;
+  const detail = code === 2 ? "network error while fetching decrypted video bytes"
+    : code === 3 ? "browser could not decode the decrypted video format"
+    : code === 4 ? "browser rejected the stream MIME type or media container"
+    : "unknown media playback error";
+  scanStatus.textContent = `Playback failed: ${detail} (media error ${code ?? "n/a"}).`;
+});
+
 let client: TelegramClient | undefined;
 let archive: ArchiveScanResult | undefined;
 let pendingResolve: ((value: string) => void) | undefined;
@@ -144,7 +159,11 @@ scanForm.addEventListener("submit", async event => {
         player.src = new URL(`__tdstream/${encodeURIComponent(video.id)}`, document.baseURI).href;
         player.load();
         try { await player.play(); }
-        catch { scanStatus.textContent = "Tap Play in the video controls to begin."; }
+        catch (error) {
+          scanStatus.textContent = error instanceof Error && error.name === "NotAllowedError"
+            ? "Tap Play in the video controls to begin."
+            : `Playback could not start: ${error instanceof Error ? error.message : String(error)}`;
+        }
       });
       item.append(details, play);
       videoList.append(item);
