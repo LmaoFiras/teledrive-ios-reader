@@ -149,7 +149,7 @@ export async function readEncryptedRange(
     throw new Error("Invalid encrypted Telegram byte range.");
   }
 
-  const BLOCK = 64 * 1024;
+  const BLOCK = 1024 * 1024;
   const requestedEnd = offset + count;
   const result = new Uint8Array(count);
   const covered = new Uint8Array(count);
