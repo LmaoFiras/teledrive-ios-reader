@@ -153,23 +153,32 @@ export async function readEncryptedRange(
   // Let one FileDownloader schedule its 64 KiB sub-parts instead of creating
   // a separate downloader (and transfer setup) for every 64 KiB block.
   const FRAGMENT = 1024 * 1024;
-  const PART_SIZE = 64 * 1024;
   const requestedEnd = offset + count;
   const result = new Uint8Array(count);
   const covered = new Uint8Array(count);
   let coveredBytes = 0;
 
+  // Telegram precise limits must divide 1 MiB. Use the smallest valid
+  // limit that can contain this fragment's requested portion: tiny metadata
+  // and frame-marker reads should not trigger a full 1 MiB transfer.
+  const validLimits = [1024, 4096, 16 * 1024, 64 * 1024, 256 * 1024, FRAGMENT];
+
   for (let fragmentOffset = Math.floor(offset / FRAGMENT) * FRAGMENT;
        fragmentOffset < requestedEnd;
        fragmentOffset += FRAGMENT) {
+    const fragmentEnd = Math.min(fragmentOffset + FRAGMENT, part.storedSize);
+    const needed = Math.min(requestedEnd, fragmentEnd) - fragmentOffset;
+    const limit = validLimits.find(value => value >= needed);
+    if (!limit) throw new Error("Requested encrypted range exceeds a Telegram fragment.");
+    const partSize = Math.min(64 * 1024, limit);
     const downloader = new FileDownloader(client._files, {
       location: inputLocation(part.document),
       dcId: part.document.dcId,
       kind: "download",
       size: part.storedSize,
-      partSize: PART_SIZE,
+      partSize,
       offset: fragmentOffset,
-      limit: FRAGMENT,
+      limit,
       precise: true,
       cdn: true,
       priority: 32,
