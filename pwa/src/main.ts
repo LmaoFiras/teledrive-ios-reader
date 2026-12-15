@@ -41,7 +41,7 @@ let archive: ArchiveScanResult | undefined;
 let pendingResolve: ((value: string) => void) | undefined;
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-  void navigator.serviceWorker.register(new URL("sw.js?v=2026-12-15-r2", document.baseURI), { scope: new URL("./", document.baseURI).pathname, updateViaCache: "none" })
+  void navigator.serviceWorker.register(new URL("sw.js?v=2026-12-15-r3", document.baseURI), { scope: new URL("./", document.baseURI).pathname, updateViaCache: "none" })
     .then(registration => registration.update())
     .catch(error => { scanStatus.textContent = `Safari streaming worker could not be registered: ${String(error)}`; });
 }
@@ -170,6 +170,12 @@ scanForm.addEventListener("submit", async event => {
       play.type = "button";
       play.className = "play-button";
       play.textContent = "Play";
+      const download = document.createElement("a");
+      download.className = "play-button";
+      download.textContent = "Download";
+      download.href = new URL("__tdstream/" + encodeURIComponent(video.id), document.baseURI).href;
+      download.download = video.name;
+      download.addEventListener("click", () => { scanStatus.textContent = "Starting decrypted download: " + video.name + ". Keep this page open until it finishes."; });
       play.addEventListener("click", async () => {
         await navigator.serviceWorker.ready;
         if (!navigator.serviceWorker.controller) {
@@ -207,7 +213,7 @@ scanForm.addEventListener("submit", async event => {
             : `Playback could not start: ${error instanceof Error ? error.message : String(error)}`;
         }
       });
-      item.append(details, play);
+      item.append(details, play, download);
       videoList.append(item);
     }
   } catch (error) {
