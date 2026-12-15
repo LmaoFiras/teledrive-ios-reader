@@ -28,6 +28,7 @@ export interface ArchiveScanResult {
   channel: Api.Channel;
   saltCache: Map<number, Uint8Array>;
   frameCache: Map<string, Uint8Array>;
+  framePromises: Map<string, Promise<Uint8Array>>;
 }
 
 function asNumber(value: {toJSNumber?: () => number} | number | undefined): number {
@@ -132,7 +133,7 @@ export async function scanTeleDriveArchive(client: TelegramClient, passphrase: s
   return {
     videos, contentKey: restored.key, ownDriveKey, sharedKey,
     channelTitle: storageChannel.title, channel: storageChannel,
-    saltCache: new Map(), frameCache: new Map()
+    saltCache: new Map(), frameCache: new Map(), framePromises: new Map()
   };
 }
 
@@ -240,31 +241,44 @@ export async function readPlainRange(
     const frameIndex = Math.floor(withinPart / TELEDRIVE_CHUNK_SIZE);
     const framePlainStart = frameIndex * TELEDRIVE_CHUNK_SIZE;
     const frameOffset = withinPart - framePlainStart;
-    let plaintext = archive.frameCache.get(`${video.id}:${part.index}:${frameIndex}`);
+    const frameKey = `${video.id}:${part.index}:${frameIndex}`;
+    let plaintext = archive.frameCache.get(frameKey);
     if (!plaintext) {
-      let salt = archive.saltCache.get(part.index);
-      if (!salt) {
-        const header = await readEncryptedRange(client, archive.channel, part, 0, 13);
-        salt = streamSalt(header);
-        archive.saltCache.set(part.index, salt);
+      // Safari can issue overlapping byte ranges while probing and buffering.
+      // Share one Telegram fetch/decrypt operation for each encrypted frame.
+      let framePromise = archive.framePromises.get(frameKey);
+      if (!framePromise) {
+        framePromise = (async () => {
+          let salt = archive.saltCache.get(part.index);
+          if (!salt) {
+            const header = await readEncryptedRange(client, archive.channel, part, 0, 13);
+            salt = streamSalt(header);
+            archive.saltCache.set(part.index, salt);
+          }
+          const encryptedOffset = encryptedFrameOffset(frameIndex);
+          const frameBytes = Math.min(4 + TELEDRIVE_CHUNK_SIZE + 16, part.storedSize - encryptedOffset);
+          if (frameBytes < 20) throw new Error("Encrypted frame is truncated.");
+          const frame = await readEncryptedRange(client, archive.channel, part, encryptedOffset, frameBytes);
+          const marker = new DataView(frame.buffer, frame.byteOffset, 4).getUint32(0, false);
+          const sealedLength = marker & 0x7fffffff;
+          if (sealedLength < 16 || sealedLength > TELEDRIVE_CHUNK_SIZE + 16 || frame.length < 4 + sealedLength) {
+            throw new Error("Invalid or incomplete encrypted frame marker.");
+          }
+          return decryptFrame(archive.contentKey, salt, frameIndex, frame);
+        })();
+        archive.framePromises.set(frameKey, framePromise);
+        // Remove failed promises so a later Safari range can retry the frame.
+        void framePromise.catch(() => {
+          if (archive.framePromises.get(frameKey) === framePromise) archive.framePromises.delete(frameKey);
+        });
       }
-      const encryptedOffset = encryptedFrameOffset(frameIndex);
-      // Read the marker and encrypted payload together. A separate 4-byte
-      // marker request adds a full Telegram round trip for every video frame.
-      const frameBytes = Math.min(4 + TELEDRIVE_CHUNK_SIZE + 16, part.storedSize - encryptedOffset);
-      if (frameBytes < 20) throw new Error("Encrypted frame is truncated.");
-      const frame = await readEncryptedRange(client, archive.channel, part, encryptedOffset, frameBytes);
-      const marker = new DataView(frame.buffer, frame.byteOffset, 4).getUint32(0, false);
-      const sealedLength = marker & 0x7fffffff;
-      if (sealedLength < 16 || sealedLength > TELEDRIVE_CHUNK_SIZE + 16 || frame.length < 4 + sealedLength) {
-        throw new Error("Invalid or incomplete encrypted frame marker.");
-      }
-      plaintext = await decryptFrame(archive.contentKey, salt, frameIndex, frame);
-      if (archive.frameCache.size >= 2) {
+      plaintext = await framePromise;
+      archive.frameCache.set(frameKey, plaintext);
+      if (archive.frameCache.size > 4) {
         const oldest = archive.frameCache.keys().next().value;
-        if (oldest) archive.frameCache.delete(oldest);
+        if (oldest && oldest !== frameKey) archive.frameCache.delete(oldest);
       }
-      archive.frameCache.set(`${video.id}:${part.index}:${frameIndex}`, plaintext);
+      if (archive.framePromises.get(frameKey) === framePromise) archive.framePromises.delete(frameKey);
     }
     if (frameOffset >= plaintext.length) throw new Error("Encrypted frame is shorter than the requested video offset.");
     const available = Math.min(plaintext.length - frameOffset, part.plaintextSize - withinPart, offset + count - cursor);
