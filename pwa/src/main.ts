@@ -49,7 +49,11 @@ if ("serviceWorker" in navigator && (location.protocol === "https:" || location.
 navigator.serviceWorker?.addEventListener("message", async event => {
   const port = event.ports[0];
   const request = event.data as { type?: string; videoId?: string; offset?: number; count?: number };
-  if (!port || !archive || !client || !request.videoId) return;
+  if (!port) return;
+  if (!archive || !client || !request.videoId) {
+    port.postMessage({ error: "Reader is not ready to serve this stream. Reconnect to Telegram and scan the archive again." });
+    return;
+  }
   const video = archive.videos.find(item => item.id === request.videoId);
   if (!video) {
     port.postMessage({ error: "This video is not in the verified archive index." });
