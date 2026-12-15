@@ -169,10 +169,24 @@ export async function readEncryptedRange(
   });
   await downloader.run();
   const result = new Uint8Array(count);
+  const covered = new Uint8Array(count);
+  let coveredBytes = 0;
   for (const [position, data] of received) {
     const from = Math.max(position, offset);
     const to = Math.min(position + data.length, offset + count);
-    if (to > from) result.set(data.subarray(from - position, to - position), from - offset);
+    if (to <= from) continue;
+    const destination = from - offset;
+    const slice = data.subarray(from - position, to - position);
+    result.set(slice, destination);
+    for (let i = 0; i < slice.length; i++) {
+      if (covered[destination + i] === 0) {
+        covered[destination + i] = 1;
+        coveredBytes++;
+      }
+    }
+  }
+  if (coveredBytes !== count) {
+    throw new Error(`Telegram returned an incomplete encrypted range (${coveredBytes}/${count} bytes). Retry playback; if it repeats, the file reference or Telegram transfer needs repair.`);
   }
   return result;
 }
