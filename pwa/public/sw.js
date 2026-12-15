@@ -1,5 +1,5 @@
 const STREAM_PREFIX = new URL("__tdstream/", self.registration.scope).pathname;
-const CHUNK = 512 * 1024;
+const CHUNK = 1024 * 1024;
 
 function rangeBounds(header, size) {
   if (!header) return { start: 0, end: size - 1, status: 200 };
@@ -76,7 +76,8 @@ async function streamResponse(event, videoId) {
     "Content-Type": meta.mimeType || "video/mp4",
     "Content-Length": String(length),
     "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff"
+    "X-Content-Type-Options": "nosniff",
+    "Content-Disposition": "attachment; filename=\"video\" "
   });
   if (bounds.status === 206) headers.set("Content-Range", `bytes ${bounds.start}-${bounds.end}/${size}`);
   return new Response(body, { status: bounds.status, headers });
