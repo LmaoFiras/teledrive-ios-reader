@@ -137,56 +137,68 @@ export async function scanTeleDriveArchive(client: TelegramClient, passphrase: s
 }
 
 /** Fetches only the requested encrypted range. FileDownloader handles Telegram DC migration and CDN redirects. */
+/** Fetches Telegram-aligned blocks, then slices the exact encrypted byte range locally.
+ * Telegram requires precise offsets in 1 KiB units and limits that divide a 1 MiB fragment.
+ * 64 KiB blocks satisfy both constraints and never cross a 1 MiB fragment boundary.
+ */
 export async function readEncryptedRange(
   client: TelegramClient, channel: Api.Channel, part: ArchivePart, offset: number, count: number
 ): Promise<Uint8Array> {
-  if (offset < 0 || count <= 0 || count > 1_100_000 || offset + count > part.storedSize) {
+  if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(count) ||
+      offset < 0 || count <= 0 || count > 1_100_000 || offset + count > part.storedSize) {
     throw new Error("Invalid encrypted Telegram byte range.");
   }
-  const chunkSize = count >= 512 * 1024 ? 512 * 1024 : 64 * 1024;
-  const received = new Map<number, Uint8Array>();
-  const downloader = new FileDownloader(client._files, {
-    location: inputLocation(part.document),
-    dcId: part.document.dcId,
-    kind: "download",
-    size: part.storedSize,
-    partSize: chunkSize,
-    offset,
-    limit: count,
-    precise: true,
-    cdn: true,
-    priority: 32,
-    sink: {
-      write: (position, data) => { received.set(position, new Uint8Array(data)); }
-    },
-    refreshLocation: async () => {
-      const [fresh] = await client.getMessages(channel, { ids: part.messageId });
-      if (!fresh || !(fresh instanceof Api.Message)) return undefined;
-      const doc = getDocument(fresh);
-      if (!doc || !doc.id.eq(part.document.id)) return undefined;
-      return inputLocation(doc);
-    }
-  });
-  await downloader.run();
+
+  const BLOCK = 64 * 1024;
+  const requestedEnd = offset + count;
   const result = new Uint8Array(count);
   const covered = new Uint8Array(count);
   let coveredBytes = 0;
-  for (const [position, data] of received) {
-    const from = Math.max(position, offset);
-    const to = Math.min(position + data.length, offset + count);
-    if (to <= from) continue;
-    const destination = from - offset;
-    const slice = data.subarray(from - position, to - position);
-    result.set(slice, destination);
-    for (let i = 0; i < slice.length; i++) {
-      if (covered[destination + i] === 0) {
-        covered[destination + i] = 1;
-        coveredBytes++;
+
+  for (let blockOffset = Math.floor(offset / BLOCK) * BLOCK;
+       blockOffset < requestedEnd;
+       blockOffset += BLOCK) {
+    const downloader = new FileDownloader(client._files, {
+      location: inputLocation(part.document),
+      dcId: part.document.dcId,
+      kind: "download",
+      size: part.storedSize,
+      partSize: BLOCK,
+      offset: blockOffset,
+      limit: BLOCK,
+      precise: true,
+      cdn: true,
+      priority: 32,
+      sink: {
+        write: (position, data) => {
+          const bytes = new Uint8Array(data);
+          const from = Math.max(position, offset);
+          const to = Math.min(position + bytes.length, requestedEnd);
+          if (to <= from) return;
+          const destination = from - offset;
+          const slice = bytes.subarray(from - position, to - position);
+          result.set(slice, destination);
+          for (let i = 0; i < slice.length; i++) {
+            if (covered[destination + i] === 0) {
+              covered[destination + i] = 1;
+              coveredBytes++;
+            }
+          }
+        }
+      },
+      refreshLocation: async () => {
+        const [fresh] = await client.getMessages(channel, { ids: part.messageId });
+        if (!fresh || !(fresh instanceof Api.Message)) return undefined;
+        const doc = getDocument(fresh);
+        if (!doc || !doc.id.eq(part.document.id)) return undefined;
+        return inputLocation(doc);
       }
-    }
+    });
+    await downloader.run();
   }
+
   if (coveredBytes !== count) {
-    throw new Error(`Telegram returned an incomplete encrypted range (${coveredBytes}/${count} bytes). Retry playback; if it repeats, the file reference or Telegram transfer needs repair.`);
+    throw new Error(`Telegram returned an incomplete aligned encrypted range (${coveredBytes}/${count} bytes).`);
   }
   return result;
 }
