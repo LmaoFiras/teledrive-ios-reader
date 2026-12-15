@@ -21,23 +21,24 @@ function rangeBounds(header, size) {
 }
 
 async function askPage(event, payload) {
-  let client = event.clientId ? await self.clients.get(event.clientId) : null;
-  if (!client) {
-    const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    client = list[0] || null;
-  }
-  if (!client) throw new Error("The reader page is not active. Reopen it and try again.");
+  const client = event.clientId ? await self.clients.get(event.clientId) : null;
+  if (!client) throw new Error("The page that requested this stream is no longer available. Reload the reader page and try again.");
   const channel = new MessageChannel();
   const result = new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error("Reader page did not respond in time.")), 30000);
+    const timeout = setTimeout(() => {
+      channel.port1.close();
+      reject(new Error("Reader page did not respond within 120 seconds. The Telegram frame read may be stalled; keep the reader page open and retry."));
+    }, 120000);
     channel.port1.onmessage = event => {
       clearTimeout(timeout);
+      channel.port1.close();
       const data = event.data;
       if (data?.error) reject(new Error(data.error));
       else resolve(data);
     };
     channel.port1.onmessageerror = () => {
       clearTimeout(timeout);
+      channel.port1.close();
       reject(new Error("Could not receive decrypted bytes from the reader page."));
     };
   });
