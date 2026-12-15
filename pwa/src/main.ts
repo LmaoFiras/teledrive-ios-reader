@@ -19,6 +19,7 @@ const videoList = $("video-list");
 const playerArea = $("player-area");
 const player = $("video-player") as HTMLVideoElement;
 
+let lastStreamMeta = "not received";
 player.addEventListener("loadedmetadata", () => {
   const duration = Number.isFinite(player.duration) ? Math.round(player.duration) : 0;
   scanStatus.textContent = duration > 0
@@ -29,9 +30,10 @@ player.addEventListener("error", () => {
   const code = player.error?.code;
   const detail = code === 2 ? "network error while fetching decrypted video bytes"
     : code === 3 ? "browser could not decode the decrypted video format"
-    : code === 4 ? "browser rejected the stream MIME type or media container"
+    : code === 4 ? "browser rejected the stream MIME type, container, or codec"
     : "unknown media playback error";
-  scanStatus.textContent = `Playback failed: ${detail} (media error ${code ?? "n/a"}).`;
+  const browserMessage = player.error?.message?.trim();
+  scanStatus.textContent = `Playback failed: ${detail} (media error ${code ?? "n/a"}).${browserMessage ? " Browser: " + browserMessage + "." : ""} Stream probe: ${lastStreamMeta}. Network state: ${player.networkState}; ready state: ${player.readyState}.`;
 });
 
 let client: TelegramClient | undefined;
@@ -68,6 +70,7 @@ navigator.serviceWorker?.addEventListener("message", async event => {
       } else {
         throw new Error("Decrypted bytes do not have a recognized browser-playable video signature (first bytes: " + hex + "; manifest MIME: " + (video.mimeType || "missing") + "). The stream may use an unsupported container or the TeleDrive decryption layout may be incorrect.");
       }
+      lastStreamMeta = `container=${mimeType}, size=${video.size}, header=${hex}`;
       port.postMessage({ size: video.size, mimeType });
     } catch (error) {
       port.postMessage({ error: error instanceof Error ? error.message : String(error) });
