@@ -241,11 +241,16 @@ export async function readPlainRange(
         archive.saltCache.set(part.index, salt);
       }
       const encryptedOffset = encryptedFrameOffset(frameIndex);
-      const markerBytes = await readEncryptedRange(client, archive.channel, part, encryptedOffset, 4);
-      const marker = new DataView(markerBytes.buffer, markerBytes.byteOffset, 4).getUint32(0, false);
+      // Read the marker and encrypted payload together. A separate 4-byte
+      // marker request adds a full Telegram round trip for every video frame.
+      const frameBytes = Math.min(4 + TELEDRIVE_CHUNK_SIZE + 16, part.storedSize - encryptedOffset);
+      if (frameBytes < 20) throw new Error("Encrypted frame is truncated.");
+      const frame = await readEncryptedRange(client, archive.channel, part, encryptedOffset, frameBytes);
+      const marker = new DataView(frame.buffer, frame.byteOffset, 4).getUint32(0, false);
       const sealedLength = marker & 0x7fffffff;
-      if (sealedLength < 16 || sealedLength > TELEDRIVE_CHUNK_SIZE + 16) throw new Error("Invalid encrypted frame marker.");
-      const frame = await readEncryptedRange(client, archive.channel, part, encryptedOffset, 4 + sealedLength);
+      if (sealedLength < 16 || sealedLength > TELEDRIVE_CHUNK_SIZE + 16 || frame.length < 4 + sealedLength) {
+        throw new Error("Invalid or incomplete encrypted frame marker.");
+      }
       plaintext = await decryptFrame(archive.contentKey, salt, frameIndex, frame);
       if (archive.frameCache.size >= 2) {
         const oldest = archive.frameCache.keys().next().value;
