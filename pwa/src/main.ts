@@ -53,7 +53,25 @@ navigator.serviceWorker?.addEventListener("message", async event => {
     return;
   }
   if (request.type === "td-meta") {
-    port.postMessage({ size: video.size, mimeType: video.mimeType });
+    try {
+      const header = await readPlainRange(client, archive, video, 0, Math.min(16, video.size));
+      const ascii = (start: number, end: number) => String.fromCharCode(...header.subarray(start, end));
+      const hex = [...header.subarray(0, 12)].map(byte => byte.toString(16).padStart(2, "0")).join(" ");
+      let mimeType = "";
+      if (header.length >= 8 && ascii(4, 8) === "ftyp") {
+        const brand = ascii(8, 12);
+        mimeType = brand === "qt  " ? "video/quicktime" : "video/mp4";
+      } else if (header.length >= 4 && header[0] === 0x1a && header[1] === 0x45 && header[2] === 0xdf && header[3] === 0xa3) {
+        mimeType = "video/webm";
+      } else if (header.length >= 4 && ascii(0, 4) === "OggS") {
+        mimeType = "video/ogg";
+      } else {
+        throw new Error("Decrypted bytes do not have a recognized browser-playable video signature (first bytes: " + hex + "; manifest MIME: " + (video.mimeType || "missing") + "). The stream may use an unsupported container or the TeleDrive decryption layout may be incorrect.");
+      }
+      port.postMessage({ size: video.size, mimeType });
+    } catch (error) {
+      port.postMessage({ error: error instanceof Error ? error.message : String(error) });
+    }
     return;
   }
   if (request.type === "td-range" && Number.isSafeInteger(request.offset) && Number.isSafeInteger(request.count)) {
