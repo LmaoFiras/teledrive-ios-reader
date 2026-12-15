@@ -139,7 +139,8 @@ export async function scanTeleDriveArchive(client: TelegramClient, passphrase: s
 /** Fetches only the requested encrypted range. FileDownloader handles Telegram DC migration and CDN redirects. */
 /** Fetches Telegram-aligned blocks, then slices the exact encrypted byte range locally.
  * Telegram requires precise offsets in 1 KiB units and limits that divide a 1 MiB fragment.
- * 64 KiB blocks satisfy both constraints and never cross a 1 MiB fragment boundary.
+ * Requests use the maximum valid 1 MiB precise window, internally split into
+ * Telegram's maximum 512 KiB transfer parts.
  */
 export async function readEncryptedRange(
   client: TelegramClient, channel: Api.Channel, part: ArchivePart, offset: number, count: number
@@ -150,9 +151,8 @@ export async function readEncryptedRange(
   }
 
   // Telegram precise downloads are limited to one 1 MiB fragment per request.
-  // Use the largest Telegram/teleproto-supported part size (512 KiB).
-  // The previous 64 KiB setting required 16 scheduled parts per 1 MiB
-  // encrypted fragment; 512 KiB needs only two.
+  // Telegram's precise getFile window can be 1 MiB; teleproto schedules it
+  // as two maximum-size 512 KiB transfer parts.
   const FRAGMENT = 1024 * 1024;
   const requestedEnd = offset + count;
   const result = new Uint8Array(count);
@@ -164,6 +164,7 @@ export async function readEncryptedRange(
   // and frame-marker reads should not trigger a full 1 MiB transfer.
   const validLimits = [1024, 4096, 16 * 1024, 64 * 1024, 256 * 1024, FRAGMENT];
 
+  const fragments: Array<{ offset: number; limit: number }> = [];
   for (let fragmentOffset = Math.floor(offset / FRAGMENT) * FRAGMENT;
        fragmentOffset < requestedEnd;
        fragmentOffset += FRAGMENT) {
@@ -171,13 +172,19 @@ export async function readEncryptedRange(
     const needed = Math.min(requestedEnd, fragmentEnd) - fragmentOffset;
     const limit = validLimits.find(value => value >= needed);
     if (!limit) throw new Error("Requested encrypted range exceeds a Telegram fragment.");
-    const partSize = Math.min(512 * 1024, limit);
+    fragments.push({ offset: fragmentOffset, limit });
+  }
+
+  // A TDE frame is just over 1 MiB, so it commonly spans two Telegram
+  // fragments. Fetch those fragments concurrently instead of making the
+  // second request wait for the first fragment's full transfer.
+  await Promise.all(fragments.map(async ({ offset: fragmentOffset, limit }) => {
     const downloader = new FileDownloader(client._files, {
       location: inputLocation(part.document),
       dcId: part.document.dcId,
       kind: "download",
       size: part.storedSize,
-      partSize,
+      partSize: Math.min(512 * 1024, limit),
       offset: fragmentOffset,
       limit,
       precise: true,
@@ -209,7 +216,7 @@ export async function readEncryptedRange(
       }
     });
     await downloader.run();
-  }
+  }));
 
   if (coveredBytes !== count) {
     throw new Error(`Telegram returned an incomplete aligned encrypted range (${coveredBytes}/${count} bytes).`);
