@@ -41,7 +41,8 @@ let archive: ArchiveScanResult | undefined;
 let pendingResolve: ((value: string) => void) | undefined;
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-  void navigator.serviceWorker.register(new URL("sw.js", document.baseURI), { scope: new URL("./", document.baseURI).pathname })
+  void navigator.serviceWorker.register(new URL("sw.js?v=2026-12-15-r2", document.baseURI), { scope: new URL("./", document.baseURI).pathname, updateViaCache: "none" })
+    .then(registration => registration.update())
     .catch(error => { scanStatus.textContent = `Safari streaming worker could not be registered: ${String(error)}`; });
 }
 
