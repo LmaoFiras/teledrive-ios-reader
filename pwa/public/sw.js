@@ -1,6 +1,6 @@
 const STREAM_PREFIX = new URL("__tdstream/", self.registration.scope).pathname;
 const CHUNK = 1024 * 1024;
-const PREFETCH_CHUNKS = 3;\nconst PREFETCH_CHUNKS = 3;
+const PREFETCH_CHUNKS = 3;
 
 function rangeBounds(header, size) {
   if (!header) return { start: 0, end: size - 1, status: 200 };
