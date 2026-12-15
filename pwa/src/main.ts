@@ -175,9 +175,29 @@ scanForm.addEventListener("submit", async event => {
           scanStatus.textContent = "Safari has installed the streaming worker. Reload this page once, then scan again.";
           return;
         }
+        const streamUrl = new URL(`__tdstream/${encodeURIComponent(video.id)}`, document.baseURI).href;
+        scanStatus.textContent = "Checking the Telegram-to-browser stream before opening the player…";
+        try {
+          const probe = await fetch(streamUrl, {
+            headers: { Range: "bytes=0-0" },
+            cache: "no-store"
+          });
+          if (!probe.ok) {
+            const detail = (await probe.text()).slice(0, 500);
+            throw new Error(`Stream worker returned HTTP ${probe.status}: ${detail || probe.statusText}`);
+          }
+          const probeBytes = await probe.arrayBuffer();
+          if (probe.status !== 206 || probeBytes.byteLength !== 1) {
+            throw new Error(`Unexpected stream probe response: HTTP ${probe.status}, ${probeBytes.byteLength} byte(s), Content-Type ${probe.headers.get("Content-Type") || "missing"}.`);
+          }
+          lastStreamMeta = `preflight passed; ${probe.headers.get("Content-Type") || "no MIME"}; 1 byte returned`;
+        } catch (error) {
+          scanStatus.textContent = `Stream preflight failed: ${error instanceof Error ? error.message : String(error)}`;
+          return;
+        }
         playerArea.hidden = false;
         player.pause();
-        player.src = new URL(`__tdstream/${encodeURIComponent(video.id)}`, document.baseURI).href;
+        player.src = streamUrl;
         player.load();
         try { await player.play(); }
         catch (error) {
